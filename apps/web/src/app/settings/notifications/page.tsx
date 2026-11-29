@@ -120,10 +120,6 @@ function Form({ initial, onSaved }: { initial: Preferences; onSaved: (p: Prefere
           <span>Ignore price drops smaller than (%)</span>
           <input type="number" min={0} max={100} step={0.5} value={f.minDropPercent} onChange={(e) => set('minDropPercent', Number(e.target.value))} className={`${input} w-28`} />
         </label>
-        <label className="flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span>Maximum alerts per day</span>
-          <input type="number" min={0} max={50} step={1} value={f.maxAlertsPerDay} onChange={(e) => set('maxAlertsPerDay', Number(e.target.value))} className={`${input} w-28`} />
-        </label>
       </section>
 
       {error && <p className="text-sm text-red-600">{error}</p>}

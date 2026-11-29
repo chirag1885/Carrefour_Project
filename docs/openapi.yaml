@@ -2083,10 +2083,6 @@ components:
           type: number
           minimum: 0
           maximum: 100
-        maxAlertsPerDay:
-          type: integer
-          minimum: 0
-          maximum: 32767
       required:
         - channelInApp
         - channelEmail
@@ -2097,7 +2093,6 @@ components:
         - quietStart
         - quietEnd
         - minDropPercent
-        - maxAlertsPerDay
     Store:
       type: object
       properties:

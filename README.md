@@ -55,7 +55,7 @@ to AED 2,500. The customer instantly gets an in-app notification (plus email/pus
 |---|---|
 | Real-time awareness of price/stock changes | Event-to-notification latency, p95 target < 2 s |
 | Handle large scale | Millions of wishlist items, thousands of price updates/min |
-| Never spam or double-send | Zero duplicate notifications, enforced daily caps |
+| Never spam or double-send | Zero duplicate notifications |
 | Drive conversion | Alert click-through rate and wishlist-to-cart rate in the admin dashboard |
 | Production-like engineering | Event-driven design, caching, observability, load tests, resilience |
 
@@ -132,7 +132,7 @@ Admin / simulator → Core API → {products, price_history, outbox_events} (one
 4. Price-cache invalidator consumer deletes Redis key `product:{id}`.
 5. Alert Engine consumes the event: computes drop % and "is lowest in 90 days?", finds all
    `wishlist_items` (batched, keyset pagination), checks target price, preferences, quiet hours,
-   cooldown, daily cap and dedupe, then publishes `notification.requested` per eligible user.
+   cooldown and dedupe, then publishes `notification.requested` per eligible user.
 6. Notification Worker writes the `notifications` row idempotently, sends email/push/WhatsApp-mock
    per preferences, and publishes to Redis channel `user:{id}` for live push.
 7. Push Gateway receives the Redis message and pushes it to the user's open browser tab.
@@ -192,7 +192,7 @@ CREATE EXTENSION IF NOT EXISTS citext;    -- case-insensitive email
 ### 5.2 Identity & preferences
 
 Preferences are a separate 1:1 table so the Alert Engine can load/cached them without touching
-`users`. `min_drop_percent`, `max_alerts_per_day`, quiet hours and digest mode implement E8.
+`users`. `min_drop_percent`, quiet hours and digest mode implement E8.
 
 ```sql
 CREATE TABLE users (
@@ -662,7 +662,6 @@ from PostgreSQL.
 | 3 | Price stats cache | Hash | `pstats:{productId}` | 10 min |
 | 4 | Rate limiting (API) | String counter / Lua token bucket | `rl:{userId or ip}:{route}` | window length |
 | 5 | Alert dedupe & cooldown | String with `SET NX` | `dedupe:{idempotencyKey}` | 7 days |
-| 6 | Daily alert cap per user | String counter | `alertcap:{userId}:{yyyymmdd}` | 24 h |
 | 7 | Preferences cache | Hash | `prefs:{userId}` | 15 min |
 | 8 | Real-time fan-out to WebSockets | Pub/Sub | `user:{userId}` | n/a |
 | 9 | Most wishlisted / trending | Sorted set | `trending:wishlisted` | rolling |
@@ -687,13 +686,11 @@ for 30 s) avoids hammering the DB with bad IDs.
 A Lua script runs atomically inside Redis; responses are `429` with `Retry-After`. Example limits:
 100 req/min per user for reads, 20/min for writes, stricter for login.
 
-### 7.4 Alert dedupe and daily cap
+### 7.4 Alert dedupe
 
 ```text
 ok = SET dedupe:PRICE_DROP:u123:48213:evt7d1c 1 NX EX 604800
 if ok == nil -> already handled, skip
-n = INCR alertcap:u123:20261120 ; EXPIRE ... 86400   (on first increment)
-if n > user.max_alerts_per_day -> defer to digest
 ```
 
 `SET NX` is atomic: exactly one concurrent worker wins. The DB UNIQUE constraint is the final
@@ -719,11 +716,10 @@ price.changed (old, new)
       else drop% >= user.min_drop_percent → PRICE_DROP
   [4] Hysteresis: new < last_notified_price (or none)
   [5] Cooldown: now - last_notified_at > 24h (unless new all-time low)
-  [6] Daily cap: INCR alertcap:{user}:{day} <= max_alerts_per_day, else defer to digest
-  [7] Quiet hours / digest? → notification with status=deferred, deliver_after=...
-  [8] Dedupe: Redis SET NX on idempotency key
-  [9] Enrich: "Lowest in N days", effective price with offers, savings vs added_price
-  [10] Publish notification.requested; UPDATE wishlist_items last_notified_*
+  [6] Quiet hours / digest? → notification with status=deferred, deliver_after=...
+  [7] Dedupe: Redis SET NX on idempotency key
+  [8] Enrich: "Lowest in N days", effective price with offers, savings vs added_price
+  [9] Publish notification.requested; UPDATE wishlist_items last_notified_*
 ```
 
 ### 8.2 Stock events
@@ -737,8 +733,7 @@ price.changed (old, new)
 
 ### 8.3 Anti-spam summary
 
-Minimum drop % (default 2), hysteresis on last notified price, 24 h per-item cooldown, daily cap
-per user (default 5, overflow → digest), quiet hours (deferred, not dropped), daily digest mode,
+Minimum drop % (default 2), hysteresis on last notified price, 24 h per-item cooldown, quiet hours (deferred, not dropped), daily digest mode,
 dedupe by idempotency key.
 
 ### 8.4 Daily digest job
@@ -811,8 +806,7 @@ The dashboard shows store availability sorted by haversine distance from stored 
 
 ### 9.10 Notification preferences & quiet hours
 
-Settings page: channel toggles, instant vs digest, timezone-aware quiet hours, min drop %, daily
-cap, per-item overrides. Cached in Redis, invalidated on save.
+Settings page: channel toggles, instant vs digest, timezone-aware quiet hours, min drop %, per-item overrides. Cached in Redis, invalidated on save.
 
 ### 9.11 Multi-channel
 
@@ -1154,7 +1148,7 @@ the second processing a no-op.
 **What if the service crashes after updating the price but before publishing?** Outbox: the event
 was saved in the same transaction; the relay publishes it on restart.
 
-**Won't users get spammed by price flapping?** Min drop %, hysteresis, cooldown, daily cap, quiet
+**Won't users get spammed by price flapping?** Min drop %, hysteresis, cooldown, quiet
 hours, digest mode.
 
 **How do you stop user A reading user B's wishlist?** Every query is scoped by `user_id` from the

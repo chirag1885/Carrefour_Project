@@ -22,7 +22,8 @@ export class JwtAuthGuard implements CanActivate {
       throw unauthorized('UNAUTHORIZED', 'Missing bearer token');
     }
     try {
-      const payload = await this.jwt.verifyAsync<{ sub: string; role: Role }>(token, { algorithms: ['HS256'] });
+      const payload = await this.jwt.verifyAsync<{ sub: string; role: Role; exp: number }>(token, { algorithms: ['HS256'] });
+      req.accessExpiresAt = payload.exp * 1000;
       req.user = { id: payload.sub, role: payload.role };
       return true;
     } catch {

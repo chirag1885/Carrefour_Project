@@ -32,8 +32,9 @@ function Details() {
 
   const discount = p.listPrice && p.listPrice > p.currentPrice ? Math.round((1 - p.currentPrice / p.listPrice) * 100) : 0;
   const soldOut = p.totalStock <= 0;
-  const attrs = Object.entries(p.attributes ?? {}).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object');
-
+  const attrs = Object.entries(p.attributes ?? {}).filter(
+  ([key, value]) => key !== 'amazon_url' && value !== null && value !== '' && typeof value !== 'object',
+  );
   return (
     <div>
       <nav className="mb-4 text-sm text-gray-500">

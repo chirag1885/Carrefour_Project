@@ -1,13 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TrendingDown } from 'lucide-react';
 import useSWR from 'swr';
 import { fetcher } from '@/lib/api';
+import { useNotificationStreamConnected } from '@/lib/notification-stream';
 import { useAuth } from '@/lib/auth';
 import { aed, timeAgo } from '@/lib/format';
-import { useLatestNotifications, useWishlists } from '@/lib/hooks';
+import { useLatestNotifications, useUnreadCount, useWishlists } from '@/lib/hooks';
 import { priceInfo } from '@/lib/notifications';
 import type { Page, Product, WishlistItem } from '@/lib/types';
 import { ProductImage } from './ProductCard';
@@ -73,7 +74,17 @@ function Example({ signedIn }: { signedIn: boolean }) {
 export function LivePriceDrop() {
   const { user } = useAuth();
   const { defaultWishlist } = useWishlists();
-  const { data: feed } = useLatestNotifications(8); // same request as the bell: shared, polled every 5 s
+  const { data: feed, mutate: refreshFeed } = useLatestNotifications(8);
+  const { data: unread } = useUnreadCount();
+  const connected = useNotificationStreamConnected();
+  const previousCount = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    // While offline from SSE, the badge poll also signals changes to this visible card.
+    if (!connected && previousCount.current !== undefined && unread && unread.count !== previousCount.current) {
+      void refreshFeed();
+    }
+    previousCount.current = unread?.count;
+  }, [connected, unread, refreshFeed]);
   const { data: items } = useSWR<Page<WishlistItem>>(
     defaultWishlist ? `/wishlists/${defaultWishlist.id}/items?limit=20` : null,
     fetcher,

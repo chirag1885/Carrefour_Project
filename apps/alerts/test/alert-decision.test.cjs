@@ -14,9 +14,9 @@ const stock = { event_id: event.event_id, schema_version: 1, occurred_at: event.
   product_id: 42, event_type: 'stock.changed', store_id: 1, old_qty: 0, new_qty: 4 };
 const item = { targetPrice: null, notifyOnDrop: true, notifyOnRestock: true,
   notifyOnLowStock: true, lowStockThreshold: 5, storeId: null };
-const prefs = { minDropPercent: 2, maxAlertsPerDay: 5, channels: ['in_app', 'email'], deliveryMode: 'instant' };
-const state = { dedupeHit: false, capCount: 0, lastNotifiedPrice: null, lowStockCooldown: false,
-  quietUntil: null, nextDigestAt: digest, tomorrowDigestAt: tomorrow };
+const prefs = { minDropPercent: 2, channels: ['in_app', 'email'], deliveryMode: 'instant' };
+const state = { dedupeHit: false, lastNotifiedPrice: null, lowStockCooldown: false,
+  quietUntil: null, nextDigestAt: digest };
 const S = reason => ({ action: 'suppress', reason });
 const Y = (type='PRICE_DROP', deliverAfter=null, reason) => ({
   action: 'send', type, channels: prefs.channels, deliverAfter, ...(reason ? {reason} : {}) });
@@ -36,14 +36,9 @@ const cases = [
   ['hysteresis higher', {}, {}, {}, {lastNotifiedPrice:2499}, S('hysteresis')],
   ['hysteresis new low', {}, {}, {}, {lastNotifiedPrice:2500.01}, Y()],
   ['dedupe', {}, {}, {}, {dedupeHit:true}, S('dedupe')],
-  ['cap exact', {}, {}, {}, {capCount:5}, Y('PRICE_DROP',tomorrow,'cap_exceeded')],
-  ['cap above', {}, {}, {}, {capCount:6}, Y('PRICE_DROP',tomorrow,'cap_exceeded')],
-  ['one under cap', {}, {}, {}, {capCount:4}, Y()],
   ['quiet', {}, {}, {}, {quietUntil:quiet}, Y('PRICE_DROP',quiet,'quiet_hours')],
   ['quiet ends now', {}, {}, {}, {quietUntil:now}, Y()],
   ['quiet expired', {}, {}, {}, {quietUntil:new Date(0)}, Y()],
-  ['cap beats quiet', {}, {}, {}, {capCount:5,quietUntil:quiet}, Y('PRICE_DROP',tomorrow,'cap_exceeded')],
-  ['dedupe beats cap', {}, {}, {}, {capCount:5,dedupeHit:true}, S('dedupe')],
   ['digest', {}, {}, {deliveryMode:'digest'}, {}, Y('PRICE_DROP',digest,'digest')],
   ['digest with longer quiet', {}, {}, {deliveryMode:'digest'}, {quietUntil:tomorrow}, Y('PRICE_DROP',tomorrow,'digest')],
   ['no channels', {}, {}, {channels:[]}, {}, S('no_channels')],

@@ -69,7 +69,7 @@ product topics unchanged. An independent alert-engine consumer reads them and
 atomically writes the source-event receipt, notification, and channel jobs in
 PostgreSQL. Kafka offsets are committed only after the SQL transaction.
 The existing unique notification idempotency key prevents duplicate alerts.
-User row locks serialize notification quota reservations. The delivery worker
+User row locks serialize notification state updates. The delivery worker
 claims eligible channel jobs with SELECT FOR UPDATE SKIP LOCKED; each retry
 has a durable due time, attempts count and status. The web feed only displays
 sent in-app jobs, and unread counts query the authoritative database.
@@ -91,10 +91,7 @@ Known limitations before a production rollout:
 * The engine handles all wishlisters for a product in a single transaction;
   fan-out, keyset batches and load testing are still needed for large audiences.
 * Daily-digest mode schedules individual notifications at the digest hour.
-  It does not yet combine them into one summary. A quota reservation looks
-  ahead up to seven days; alerts beyond that horizon are suppressed.
-* Quotas are reservations for planned local calendar dates, not proof that
-  delivery can never bunch up after downtime.
+  It does not yet combine them into one summary.
 * Stock events carry per-store quantity only. An unscoped restock alert uses
   the existing plan's store-event semantics, not a global stock transition.
 * Lowest-in-window and offer-label enrichment, admin diagnostics, DLQ replay,
@@ -105,6 +102,5 @@ Known limitations before a production rollout:
 ## Verification
 
 The test suite covers pure decisions, event schema and money arithmetic plus
-embedded PostgreSQL rollback, redelivery, per-channel retries and quota
-reservation. The full Docker/Redpanda/MailHog system must be exercised on a
+embedded PostgreSQL rollback, redelivery, per-channel retries and multiple immediately due alerts for the same user. The full Docker/Redpanda/MailHog system must be exercised on a
 developer machine before merging to main.

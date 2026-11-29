@@ -1,10 +1,10 @@
 import type { Channel, NotificationType, ProductEvent } from './events';
 
 export type SuppressReason = 'not_a_drop' | 'notify_disabled' | 'below_min_drop' |
-  'target_not_hit' | 'hysteresis' | 'cooldown' | 'dedupe' | 'cap_exceeded' |
+  'target_not_hit' | 'hysteresis' | 'cooldown' | 'dedupe' |
   'quiet_hours' | 'no_channels' | 'no_stock_transition' | 'store_mismatch';
 export type Decision =
-  | { action: 'send'; type: NotificationType; channels: Channel[]; deliverAfter: Date | null; reason?: 'cap_exceeded' | 'quiet_hours' | 'digest' }
+  | { action: 'send'; type: NotificationType; channels: Channel[]; deliverAfter: Date | null; reason?: 'quiet_hours' | 'digest' }
   | { action: 'suppress'; reason: SuppressReason };
 export interface WishlistItem {
   targetPrice: number | null;
@@ -16,19 +16,16 @@ export interface WishlistItem {
 }
 export interface UserPreferences {
   minDropPercent: number;
-  maxAlertsPerDay: number;
   channels: Channel[];
   deliveryMode: 'instant' | 'digest';
 }
 export interface AlertState {
   dedupeHit: boolean;
-  capCount: number;
   lastNotifiedPrice: number | null;
   lowStockCooldown: boolean;
   // Resolved by the I/O shell using the user's IANA timezone, DST-aware.
   quietUntil: Date | null;
   nextDigestAt: Date;
-  tomorrowDigestAt: Date;
 }
 export const fils = (n: number) => BigInt(Math.round(n * 100));
 export function dropPercent(oldPrice: number, newPrice: number): number {
@@ -63,9 +60,6 @@ export function decide(event: ProductEvent, item: WishlistItem, prefs: UserPrefe
   if (state.dedupeHit) return suppress('dedupe');
   if (!prefs.channels.length) return suppress('no_channels');
   const channels = [...new Set(prefs.channels)];
-  if (state.capCount >= prefs.maxAlertsPerDay) {
-    return { action: 'send', type, channels, deliverAfter: state.tomorrowDigestAt, reason: 'cap_exceeded' };
-  }
   const quiet = state.quietUntil && state.quietUntil > now ? state.quietUntil : null;
   if (prefs.deliveryMode === 'digest') {
     const deliverAfter = quiet && quiet > state.nextDigestAt ? quiet : state.nextDigestAt;

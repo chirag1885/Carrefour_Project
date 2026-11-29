@@ -80,3 +80,17 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
 
 /** SWR fetcher */
 export const fetcher = <T,>(path: string) => api<T>(path);
+// EventSource's custom fetch carries the same in-memory credential as API requests.
+export async function fetchNotificationStream(input: string | URL, init: RequestInit = {}) {
+  const send = () => {
+    const headers = new Headers(init.headers);
+    if (accessToken) headers.set('Authorization', 'Bearer ' + accessToken);
+    return fetch(input, { ...init, headers, cache: 'no-store' });
+  };
+  let response = await send();
+  if (response.status === 401 && !init.signal?.aborted) {
+    const session = await refreshSession();
+    if (session && !init.signal?.aborted) response = await send();
+  }
+  return response;
+}
