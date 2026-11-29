@@ -158,7 +158,7 @@ export interface SharedWishlist {
 
 export interface PriceHistory {
   currency: string;
-  points: { at: string; price: number }[];
+  points: { at: string; price: number | null }[];
 }
 
 export interface MembershipEntry {

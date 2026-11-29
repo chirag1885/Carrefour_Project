@@ -1,3 +1,4 @@
+import { lowestPriceBadges } from './badges';
 import { Injectable } from '@nestjs/common';
 import { decodeCursor, encodeCursor } from '../common/cursor';
 import { notFound } from '../common/errors';
@@ -54,8 +55,8 @@ export class CatalogueService {
     });
     if (!row) throw notFound('PRODUCT_NOT_FOUND', 'Product not found');
 
-    const [offers, badges] = await Promise.all([this.offers(row.id, row.category), this.badges(row.id, row.current_price)]);
-    return { ...toProduct(row), descriptionEn: row.description_en, attributes: row.attributes ?? {}, badges, offers };
+    const [offers, badges] = await Promise.all([this.offers(row.id, row.category), lowestPriceBadges(this.db, [row])]);
+    return { ...toProduct(row), descriptionEn: row.description_en, attributes: row.attributes ?? {}, badges: badges.get(row.id) ?? [], offers };
   }
 
   private async offers(productId: string, category: string) {
@@ -75,17 +76,5 @@ export class CatalogueService {
       validFrom: o.valid_from.toISOString(),
       validTo: o.valid_to.toISOString(),
     }));
-  }
-
-  /** "Lowest in 90 days" needs at least a week of daily data so brand-new products don't get the badge. */
-  private async badges(productId: string, currentPrice: string): Promise<string[]> {
-    const r = await this.db.query<{ low: string | null; n: string }>(
-      `SELECT min(min_price) AS low, count(*) AS n
-         FROM price_daily
-        WHERE product_id = $1 AND day >= now() - interval '90 days'`,
-      [productId],
-    );
-    const { low, n } = r.rows[0];
-    return Number(n) >= 7 && low !== null && Number(currentPrice) <= Number(low) ? ['Lowest in 90 days'] : [];
   }
 }
