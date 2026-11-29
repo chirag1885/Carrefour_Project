@@ -98,7 +98,9 @@ async function materializePage(c: PoolClient, event: ProductEvent, rows: Row[]):
     due: Date;
   }>();
   for (const r of rows) {
-    if (approved.has(r.user_id)) continue;
+    const previous = approved.get(r.user_id);
+    // An eligible any-store subscription takes precedence when the same event also matches a saved store.
+    if (previous && (previous.message.type !== 'STORE_BACK_IN_STOCK' || r.store_id !== null)) continue;
     const channels: Channel[] = [];
     if (r.channel_in_app) channels.push('in_app');
     if (r.channel_email) channels.push('email');

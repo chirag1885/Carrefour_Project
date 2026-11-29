@@ -1,5 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
@@ -61,6 +62,31 @@ test('redelivery and rollback create one alert and two delivery jobs',async t=>{
   assert.equal(await enqueueAndDrain(atomic, event),0);
   assert.equal((await db.query('SELECT count(*) n FROM notification_deliveries')).rows[0].n,2);
 });
+
+test('restocking multiple stores creates one product-wide alert and preserves matching store alerts', async t => {
+  const { db, atomic } = await fixture(t);
+  const storeSubscriber = randomUUID();
+  // The any-store subscriber also has an older wishlist item tracking the first store.
+  await db.query('UPDATE wishlist_items SET store_id=7 WHERE user_id=$1', [user]);
+  await db.query("INSERT INTO users VALUES ($1,'store@example.test','en','UTC')", [storeSubscriber]);
+  await db.query('INSERT INTO user_preferences(user_id) VALUES ($1)', [storeSubscriber]);
+  await db.query(`INSERT INTO wishlist_items(user_id,product_id,added_price,store_id)
+    VALUES ($1,42,3000,NULL),($2,42,3000,9)`, [user, storeSubscriber]);
+
+  const first = { event_id: randomUUID(), schema_version: 1, occurred_at: new Date().toISOString(),
+    product_id: 42, event_type: 'stock.changed', store_id: 7, old_qty: 0, new_qty: 10,
+    product_became_available: true };
+  const second = { ...first, event_id: randomUUID(), store_id: 9, product_became_available: false };
+
+  assert.equal(await enqueueAndDrain(atomic, first), 1);
+  assert.equal(await enqueueAndDrain(atomic, second), 1);
+  assert.equal(await enqueueAndDrain(atomic, first), 0);
+  assert.deepEqual((await db.query('SELECT user_id,type FROM notifications ORDER BY type')).rows, [
+    { user_id: user, type: 'BACK_IN_STOCK' },
+    { user_id: storeSubscriber, type: 'STORE_BACK_IN_STOCK' },
+  ]);
+});
+
 test('email retry does not repeat web delivery; permanent failure is durable',async t=>{
   const {db,atomic}=await fixture(t);
   await enqueueAndDrain(atomic, event);
