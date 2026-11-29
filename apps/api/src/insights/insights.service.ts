@@ -55,12 +55,17 @@ export class InsightsService {
           WHERE h.product_id = $1 AND h.recorded_at < w.start_at
           ORDER BY h.recorded_at DESC, h.event_id DESC LIMIT 1
        ), daily AS (
-         SELECT date_trunc('day', h.recorded_at, 'UTC') AS day,
+         SELECT d.day, d.close_price AS close, d.min_price AS low, d.max_price AS high
+           FROM price_daily d CROSS JOIN date_window w
+          WHERE d.product_id = $1 AND d.day >= w.start_at AND d.day < w.today
+         UNION ALL
+         -- Today's raw records give the committed close and extrema even if the rollup is stale.
+         SELECT w.today AS day,
                 (array_agg(h.price ORDER BY h.recorded_at DESC, h.event_id DESC))[1] AS close,
                 min(h.price) AS low, max(h.price) AS high
            FROM price_history h CROSS JOIN date_window w
-          WHERE h.product_id = $1 AND h.recorded_at >= w.start_at AND h.recorded_at <= w.as_of
-          GROUP BY 1
+          WHERE h.product_id = $1 AND h.recorded_at >= w.today AND h.recorded_at <= w.as_of
+          GROUP BY w.today
        )
        SELECT days.day, daily.close, daily.low, daily.high,
               (SELECT price FROM opening) AS opening_price
