@@ -10,6 +10,7 @@ export interface AlertEnrichment {
 export function buildNotification(event: ProductEvent, userId: string, item: WishlistItem,
   decision: Extract<Decision, { action: 'send' }>, enrichment: AlertEnrichment): NotificationRequested {
   const idempotencyKey = notificationKey(decision.type, userId, event.product_id, event.event_id);
+  const globalLowStock = decision.type === 'LOW_STOCK' && item.storeId === null;
   const payload = event.event_type === 'price.changed' ? {
     old_price: event.old_price, new_price: event.new_price,
     drop_pct: dropPercent(event.old_price, event.new_price),
@@ -17,7 +18,8 @@ export function buildNotification(event: ProductEvent, userId: string, item: Wis
     target_hit: item.targetPrice !== null && fils(event.new_price) <= fils(item.targetPrice),
     added_price: enrichment.addedPrice,
     savings_vs_added: Number(fils(enrichment.addedPrice) - fils(event.new_price)) / 100,
-  } : { old_qty: event.old_qty, new_qty: event.new_qty, store_id: event.store_id };
+  } : globalLowStock ? { old_qty: event.old_total_qty, new_qty: event.new_total_qty }
+    : { old_qty: event.old_qty, new_qty: event.new_qty, store_id: event.store_id };
   return NotificationRequested.parse({
     event_type: 'notification.requested', schema_version: 1, event_id: event.event_id,
     occurred_at: event.occurred_at, product_id: event.product_id, user_id: userId,

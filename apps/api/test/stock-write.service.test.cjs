@@ -82,3 +82,11 @@ test('a multi-store sellout publishes one stock hint; repeated and uncommitted c
   await assert.rejects(rollback.service.setStock('42', { quantity: 0 }, 'admin'), /commit failed/);
   assert.deepEqual(rollback.published, []);
 });
+
+test('an overall stock drop carries total quantities on one store event', async () => {
+  const { service, events } = stockFixture([[7, 4], [9, 4]]);
+  await service.setStock('42', { quantity: 4 }, 'admin');
+  assert.equal(events.length, 2);
+  assert.deepEqual(events.filter(event => event.old_total_qty !== undefined)
+    .map(event => [event.old_total_qty, event.new_total_qty]), [[8, 4]]);
+});

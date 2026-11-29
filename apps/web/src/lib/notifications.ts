@@ -49,7 +49,7 @@ export function describeNotification(n: AppNotification): Described {
       return { title: `Back at your store: ${name}`, detail: store ? `${store} · click & collect available` : 'Click & collect available', tone: 'info', icon: 'store' };
     }
     case 'LOW_STOCK': {
-      const q = num(pick(p, 'quantity', 'qty', 'remaining'));
+      const q = num(pick(p, 'new_qty', 'quantity', 'qty', 'remaining'));
       return { title: `${q !== null ? `Only ${q} left` : 'Running low'}: ${name}`, detail: 'Order soon before it sells out', tone: 'warn', icon: 'low' };
     }
     case 'SIMILAR_SUGGESTION':

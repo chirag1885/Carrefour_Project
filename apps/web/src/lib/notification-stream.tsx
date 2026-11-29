@@ -13,7 +13,9 @@ export const useNotificationStreamConnected = () => useContext(Connected);
 export function NotificationStreamProvider({ children }: { children: React.ReactNode }) {
   const userId = useAuth().user?.id;
   const pathname = usePathname();
-  const watchStock = pathname === '/cart' || pathname === '/wishlist';
+  const watchWishlistPrices = pathname === '/wishlist';
+  const watchStock = pathname === '/cart' || watchWishlistPrices;
+  const productId = /^\/products\/([1-9][0-9]{0,17})$/.exec(pathname)?.[1];
   const { mutate } = useSWRConfig();
   const [connectedUser, setConnectedUser] = useState<string | null>(null);
 
@@ -37,10 +39,19 @@ export function NotificationStreamProvider({ children }: { children: React.React
     function visible() {
       if (document.visibilityState === 'visible') refresh();
     }
+    function refreshProduct() {
+      if (disposed || !productId) return;
+      const productKey = `/products/${productId}`;
+      void mutate(key => typeof key === 'string' && (
+        key === productKey || key.startsWith(`${productKey}/price-history?`) || key.startsWith(`${productKey}/similar?`)
+      ));
+    }
     function connect() {
       if (disposed) return;
       const url = new URL('/api/notifications/stream', window.location.origin);
       if (watchStock) url.searchParams.set('stock', '1');
+      if (watchWishlistPrices) url.searchParams.set('wishlistPrices', '1');
+      if (productId) url.searchParams.set('productId', productId);
       source = new EventSource(url, {
         fetch: fetchNotificationStream,
       });
@@ -48,6 +59,7 @@ export function NotificationStreamProvider({ children }: { children: React.React
         if (disposed) return;
         setConnectedUser(userId ?? null);
         if (watchStock) window.dispatchEvent(new Event('stock:refresh'));
+        refreshProduct();
         refresh();
       });
       source.addEventListener('stock.changed', (event: MessageEvent<string>) => {
@@ -56,6 +68,16 @@ export function NotificationStreamProvider({ children }: { children: React.React
           const { productId } = JSON.parse(event.data);
           if (typeof productId === 'string') {
             window.dispatchEvent(new CustomEvent('stock:refresh', { detail: productId }));
+          }
+        } catch { /* Ignore malformed frames. */ }
+      });
+      source.addEventListener('price.changed', (event: MessageEvent<string>) => {
+        refreshProduct();
+        if (disposed || !watchWishlistPrices) return;
+        try {
+          const { productId: changedId } = JSON.parse(event.data);
+          if (typeof changedId === 'string') {
+            window.dispatchEvent(new CustomEvent('wishlist:price-refresh', { detail: changedId }));
           }
         } catch { /* Ignore malformed frames. */ }
       });
@@ -84,7 +106,7 @@ export function NotificationStreamProvider({ children }: { children: React.React
       window.removeEventListener('focus', visible);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [userId, mutate, watchStock]);
+  }, [userId, mutate, watchStock, productId, watchWishlistPrices]);
 
   return <Connected.Provider value={!!userId && connectedUser === userId}>{children}</Connected.Provider>;
 }

@@ -81,15 +81,15 @@ export async function processFanoutPage(c: PoolClient, limit = 500) {
 async function materializePage(c: PoolClient, event: ProductEvent, rows: Row[]): Promise<number> {
   if (!rows.length) return 0;
   const clock = (await c.query<{ t: Date }>('SELECT clock_timestamp() AS t')).rows[0].t;
-  const cooldownUsers = new Set<string>();
+  const lowStockCooldowns = new Set<string>();
   if (event.event_type === 'stock.changed') {
-    const history = await c.query<{ user_id: string }>(`
-      SELECT DISTINCT user_id FROM notifications
+    const history = await c.query<{ user_id: string; store_id: string | null }>(`
+      SELECT DISTINCT user_id, payload->>'store_id' AS store_id FROM notifications
       WHERE user_id = ANY($1::uuid[]) AND product_id = $2
-        AND type = 'LOW_STOCK' AND payload->>'store_id' = $3
+        AND type = 'LOW_STOCK' AND (payload->>'store_id' IS NULL OR payload->>'store_id' = $3)
         AND created_at > now() - interval '24 hours'
     `, [rows.map(row => row.user_id), event.product_id, String(event.store_id)]);
-    for (const row of history.rows) cooldownUsers.add(row.user_id);
+    for (const row of history.rows) lowStockCooldowns.add(`${row.user_id}:${row.store_id ?? ''}`);
   }
 
   const approved = new Map<string, {
@@ -113,7 +113,7 @@ async function materializePage(c: PoolClient, event: ProductEvent, rows: Row[]):
       deliveryMode: r.delivery_mode === 'daily_digest' ? 'digest' : 'instant' };
     const d = decide(event,item,prefs,{
       dedupeHit:false, lastNotifiedPrice:r.last_notified_price===null?null:Number(r.last_notified_price),
-      lowStockCooldown:cooldownUsers.has(r.user_id), quietUntil:r.quiet_until, nextDigestAt:r.next_digest,
+      lowStockCooldown:lowStockCooldowns.has(`${r.user_id}:${r.store_id ?? ''}`), quietUntil:r.quiet_until, nextDigestAt:r.next_digest,
     },clock);
     if (d.action !== 'send') continue;
     const due = d.deliverAfter ?? clock;
