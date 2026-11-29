@@ -12,8 +12,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const BIGID_RE = /^[1-9][0-9]{0,17}$/;
 const MAX_WISHLISTS = 20;
 
+const INVENTORY_JOIN = 'LEFT JOIN inventory inv ON inv.product_id = p.id AND inv.store_id = wi.store_id';
+const ITEM_AVAILABLE = 'CASE WHEN NOT p.is_active THEN 0 WHEN wi.store_id IS NULL THEN p.total_stock ELSE COALESCE(inv.qty, 0) END';
 const ITEM_COLS = `wi.id, wi.wishlist_id, wi.target_price, wi.notify_on_drop, wi.notify_on_restock, wi.notify_on_low_stock,
-                   wi.low_stock_threshold, wi.store_id, wi.added_price, wi.added_at`;
+                   wi.low_stock_threshold, wi.store_id, wi.added_price, wi.added_at,
+                   ${ITEM_AVAILABLE} AS available_qty`;
 
 // camelCase request field -> column
 const UPDATABLE = {
@@ -110,6 +113,7 @@ export class WishlistService {
         id: r.id as string,
         wishlistId: r.wishlist_id as string,
         product: toProduct(p),
+        availableQty: r.available_qty as number,
         addedPrice: money(r.added_price) as number,
         addedAt: (r.added_at as Date).toISOString(),
         badges: badges.get(p.id) ?? [],
@@ -127,6 +131,7 @@ export class WishlistService {
     const r = await q.query(
       `SELECT ${ITEM_COLS}, ${PRODUCT_COLS_JOINED}
          FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
+         ${INVENTORY_JOIN}
         WHERE wi.id = $1 AND wi.wishlist_id = $2 AND wi.user_id = $3`,
       [itemId, wishlistId, userId],
     );
@@ -141,6 +146,7 @@ export class WishlistService {
     const r = await this.db.query(
       `SELECT ${ITEM_COLS}, ${PRODUCT_COLS_JOINED}
          FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
+         ${INVENTORY_JOIN}
         WHERE wi.wishlist_id = $1 AND wi.user_id = $2 AND ($3::bigint IS NULL OR wi.id < $3)
         ORDER BY wi.id DESC
         LIMIT $4`,
@@ -218,17 +224,19 @@ export class WishlistService {
     this.assertItemId(itemId);
     return this.db.tx(async (c) => {
       await this.requireOwned(c, wishlistId, userId);
+      const cartId = await this.cart.ensureCart(c, userId, true);
       // lock the item row so a double-click can't move it twice
       const r = await c.query(
-        `SELECT wi.id, wi.product_id, p.current_price, p.total_stock, p.is_active
+        `SELECT wi.id, wi.product_id, p.current_price, ${ITEM_AVAILABLE} AS available_qty
            FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
+           ${INVENTORY_JOIN}
           WHERE wi.id = $1 AND wi.wishlist_id = $2 AND wi.user_id = $3
           FOR UPDATE OF wi`,
         [itemId, wishlistId, userId],
       );
       const it = r.rows[0];
       if (!it) throw notFound('ITEM_NOT_FOUND', 'Wishlist item not found');
-      if (!it.is_active || it.total_stock <= 0) throw new AppError(409, 'OUT_OF_STOCK', 'This product is out of stock');
+      if (it.available_qty <= 0) throw new AppError(409, 'OUT_OF_STOCK', 'This product is out of stock');
 
       let notificationId: string | null = null;
       if (opts.notificationId) {
@@ -237,7 +245,6 @@ export class WishlistService {
         notificationId = n.rows[0].id;
       }
 
-      const cartId = await this.cart.ensureCart(c, userId);
       await c.query(
         `INSERT INTO cart_items (cart_id, product_id, qty, price_at_add, source, source_notification_id)
          VALUES ($1, $2, 1, $3, $4, $5)
@@ -253,13 +260,14 @@ export class WishlistService {
   async moveAllToCart(userId: string, wishlistId: string) {
     return this.db.tx(async (c) => {
       await this.requireOwned(c, wishlistId, userId);
-      const cartId = await this.cart.ensureCart(c, userId);
+      const cartId = await this.cart.ensureCart(c, userId, true);
 
       const moved = await c.query(
         `WITH eligible AS (
            SELECT wi.id, wi.product_id, p.current_price
              FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
-            WHERE wi.wishlist_id = $1 AND wi.user_id = $2 AND p.is_active AND p.total_stock > 0
+             ${INVENTORY_JOIN}
+            WHERE wi.wishlist_id = $1 AND wi.user_id = $2 AND ${ITEM_AVAILABLE} > 0
               FOR UPDATE OF wi
          ), added AS (
            INSERT INTO cart_items (cart_id, product_id, qty, price_at_add, source)

@@ -8,7 +8,7 @@ import { ProductCard } from './ProductCard';
 
 export function SimilarProducts({ productId }: { productId: string }) {
   const t = useT();
-  const { data } = useSWR<Product[]>(`/products/${productId}/similar`, fetcher);
+  const { data } = useSWR<Product[]>(`/products/${productId}/similar?limit=8`, fetcher);
   if (!data || data.length === 0) return null;
 
   return (

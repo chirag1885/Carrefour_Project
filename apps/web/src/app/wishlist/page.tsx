@@ -6,6 +6,7 @@ import { Heart, ListPlus, Pencil, Share2, ShoppingCart, Target, Trash2, Trending
 import useSWR from 'swr';
 import useSWRInfinite from 'swr/infinite';
 import { AddToListsPanel } from '@/components/AddToListsPanel';
+import { SimilarProductsSection } from '@/components/SimilarProductsSection';
 import { Dropdown } from '@/components/Dropdown';
 import { Price } from '@/components/Price';
 import { ProductImage, StockPill } from '@/components/ProductCard';
@@ -202,7 +203,8 @@ function ItemRow({
 
   const diff = p.currentPrice - item.addedPrice;
   const change = pct(item.addedPrice, p.currentPrice);
-  const unavailable = p.totalStock <= 0;
+  const unavailable = item.availableQty <= 0;
+  const [savingAlert, setSavingAlert] = useState(false);
   const reached = item.targetPrice !== null && p.currentPrice <= item.targetPrice;
 
   const saveTarget = () =>
@@ -230,57 +232,76 @@ function ItemRow({
     });
 
   return (
-    <div className={`flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm sm:flex-row ${reached ? 'ring-2 ring-amber-300' : ''}`}>
-      <Link href={`/products/${p.id}`} className="h-32 w-32 shrink-0 self-center overflow-hidden rounded-xl bg-gray-50">
-        <ProductImage src={p.imageUrl} alt={p.nameEn} className="h-full w-full object-contain" />
-      </Link>
+    <article className={`min-w-0 rounded-2xl bg-white p-4 shadow-sm ${reached ? 'ring-2 ring-amber-300' : ''}`}>
+      <div className="flex flex-col gap-4 sm:flex-row">
+        <Link href={`/products/${p.id}`} className="h-32 w-32 shrink-0 self-center overflow-hidden rounded-xl bg-gray-50">
+          <ProductImage src={p.imageUrl} alt={p.nameEn} className="h-full w-full object-contain" />
+        </Link>
 
-      <div className="min-w-0 flex-1">
-        {p.brand && <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{p.brand}</p>}
-        <Link href={`/products/${p.id}`} className="line-clamp-2 font-medium hover:text-brand">{p.nameEn}</Link>
+        <div className="min-w-0 flex-1">
+          {p.brand && <p className="text-[11px] font-medium uppercase tracking-wide text-gray-400">{p.brand}</p>}
+          <Link href={`/products/${p.id}`} className="line-clamp-2 font-medium hover:text-brand">{p.nameEn}</Link>
 
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Price value={p.currentPrice} size="md" className="text-brand" />
-          {Math.abs(diff) >= 0.01 ? (
-            <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${diff < 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-              {diff < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />} {aed(Math.abs(diff))} ({Math.abs(change).toFixed(1)}%)
-            </span>
-          ) : (
-            <span className="text-xs text-gray-400">unchanged since added ({aed(item.addedPrice)})</span>
-          )}
-          <StockPill stock={p.totalStock} />
-          {item.badges.map((b) => <span key={b} className="rounded bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">{b}</span>)}
-          {reached && <span className="flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800"><Target size={12} /> Target reached</span>}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Price value={p.currentPrice} size="md" className="text-brand" />
+            {Math.abs(diff) >= 0.01 ? (
+              <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${diff < 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                {diff < 0 ? <TrendingDown size={13} /> : <TrendingUp size={13} />} {aed(Math.abs(diff))} ({Math.abs(change).toFixed(1)}%)
+              </span>
+            ) : (
+              <span className="text-xs text-gray-400">unchanged since added ({aed(item.addedPrice)})</span>
+            )}
+            <StockPill stock={item.availableQty} />
+            {item.badges.map((b) => <span key={b} className="rounded bg-green-100 px-2 py-0.5 text-xs font-bold text-green-800">{b}</span>)}
+            {reached && <span className="flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800"><Target size={12} /> Target reached</span>}
+          </div>
+          {Math.abs(diff) >= 0.01 && <p className="mt-1 text-xs text-gray-400">Added at {aed(item.addedPrice)}</p>}
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <label className="text-gray-500">Alert me below</label>
+            <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="AED" inputMode="decimal" className="w-28 rounded-lg border px-3 py-1.5" />
+            <button onClick={saveTarget} className="rounded-lg bg-gray-100 px-3 py-1.5 font-medium hover:bg-gray-200">Save</button>
+          </div>
         </div>
-        {Math.abs(diff) >= 0.01 && <p className="mt-1 text-xs text-gray-400">Added at {aed(item.addedPrice)}</p>}
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <label className="text-gray-500">Alert me below</label>
-          <input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="AED" inputMode="decimal" className="w-28 rounded-lg border px-3 py-1.5" />
-          <button onClick={saveTarget} className="rounded-lg bg-gray-100 px-3 py-1.5 font-medium hover:bg-gray-200">Save</button>
+        <div className="flex gap-2 self-center sm:w-44 sm:flex-col">
+          <button onClick={toCart} disabled={unavailable} className="flex flex-1 items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:bg-gray-200 disabled:text-gray-500">
+            <ShoppingCart size={15} /> {unavailable ? 'Unavailable' : 'Move to cart'}
+          </button>
+          <Dropdown
+            label="Add to other wishlists"
+            buttonClassName="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium text-brand ring-1 ring-brand hover:bg-brand-light"
+            panelClassName="w-72 p-4"
+            trigger={() => (
+              <>
+                <ListPlus size={15} /> Add to lists
+              </>
+            )}
+          >
+            {(close) => <AddToListsPanel productId={p.id} initialTarget={item.targetPrice?.toString() ?? ''} onDone={close} />}
+          </Dropdown>
+          <button onClick={remove} className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm text-red-600 ring-1 ring-gray-200 hover:bg-red-50">
+            <Trash2 size={15} /> Remove
+          </button>
         </div>
       </div>
-
-      <div className="flex gap-2 self-center sm:w-44 sm:flex-col">
-        <button onClick={toCart} disabled={unavailable} className="flex flex-1 items-center justify-center gap-2 rounded-full bg-brand px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-dark disabled:bg-gray-200 disabled:text-gray-500">
-          <ShoppingCart size={15} /> {unavailable ? 'Unavailable' : 'Move to cart'}
-        </button>
-        <Dropdown
-          label="Add to other wishlists"
-          buttonClassName="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm font-medium text-brand ring-1 ring-brand hover:bg-brand-light"
-          panelClassName="w-72 p-4"
-          trigger={() => (
-            <>
-              <ListPlus size={15} /> Add to lists
-            </>
-          )}
-        >
-          {(close) => <AddToListsPanel productId={p.id} initialTarget={item.targetPrice?.toString() ?? ''} onDone={close} />}
-        </Dropdown>
-        <button onClick={remove} className="flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm text-red-600 ring-1 ring-gray-200 hover:bg-red-50">
-          <Trash2 size={15} /> Remove
-        </button>
-      </div>
-    </div>
+      {unavailable && (
+        <>
+          <label className="mt-3 flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={item.notifyOnRestock} disabled={savingAlert}
+              onChange={(e) => {
+                const notifyOnRestock = e.target.checked;
+                setSavingAlert(true);
+                void run(async () => {
+                  await api(`/wishlists/${listId}/items/${item.id}`, { method: 'PATCH', body: { notifyOnRestock } });
+                  await refresh();
+                }).finally(() => setSavingAlert(false));
+              }} />
+            Notify me when back in stock
+          </label>
+          <SimilarProductsSection context="wishlist" productId={p.id} storeId={item.storeId} listId={listId} onSaved={refresh} />
+        </>
+      )}
+    </article>
   );
 }

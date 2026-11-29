@@ -14,9 +14,9 @@ export function useWishlists() {
 }
 
 /** Where each product is saved: powers the filled hearts and the "already added" ticks. */
-export function useWishlistMembership() {
+export function useWishlistMembership(enabled = true) {
   const { user } = useAuth();
-  const swr = useSWR<MembershipEntry[]>(user ? '/wishlists/membership' : null, fetcher);
+  const swr = useSWR<MembershipEntry[]>(user && enabled ? '/wishlists/membership' : null, fetcher);
   const byProduct = useMemo(() => {
     const m = new Map<string, MembershipEntry[]>();
     for (const e of swr.data ?? []) {

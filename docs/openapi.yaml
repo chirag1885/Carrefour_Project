@@ -267,6 +267,13 @@ paths:
           required: true
           schema:
             $ref: '#/components/schemas/BigId'
+        - name: storeId
+          in: query
+          description: Restrict availability to this store. Omit for global inventory.
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 4 }
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -281,9 +288,11 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Product'
+                  $ref: '#/components/schemas/SimilarProduct'
         '304':
           $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -773,6 +782,47 @@ paths:
       responses:
         '201':
           description: Resource created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cart'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /cart/items/{productId}/swap:
+    post:
+      tags:
+        - Cart
+      operationId: swapCartItem
+      summary: Replace an out-of-stock cart line and transfer its quantity
+      parameters:
+        - name: productId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/BigId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [productId]
+              properties:
+                productId:
+                  $ref: '#/components/schemas/BigId'
+      responses:
+        '201':
+          description: Updated cart.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
@@ -1724,6 +1774,17 @@ components:
               $ref: '#/components/schemas/BigId'
           required:
             - productId
+    SimilarProduct:
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          required: [name, slug, price, availableQty, storeId]
+          properties:
+            name: { type: string }
+            slug: { type: string, description: Numeric product page URL segment. }
+            price: { type: number }
+            availableQty: { type: integer, minimum: 1 }
+            storeId: { type: [integer, 'null'] }
     WishlistItem:
       allOf:
         - $ref: '#/components/schemas/WishlistItemOptions'
@@ -1736,6 +1797,7 @@ components:
               format: uuid
             product:
               $ref: '#/components/schemas/Product'
+            availableQty: { type: integer, minimum: 0 }
             addedPrice:
               type: number
               minimum: 0
@@ -1754,6 +1816,7 @@ components:
             - id
             - wishlistId
             - product
+            - availableQty
             - addedPrice
             - addedAt
     WishlistItemPage:
@@ -1938,6 +2001,8 @@ components:
     CartItem:
       type: object
       properties:
+        storeId: { type: [integer, 'null'] }
+        availableQty: { type: integer, minimum: 0 }
         product:
           $ref: '#/components/schemas/Product'
         quantity:
@@ -1962,11 +2027,14 @@ components:
       required:
         - product
         - quantity
+        - storeId
+        - availableQty
         - priceAtAdd
         - source
     AddCartItem:
       type: object
       properties:
+        storeId: { type: integer, minimum: 1, maximum: 2147483647 }
         productId:
           $ref: '#/components/schemas/BigId'
         quantity:

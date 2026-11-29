@@ -1,6 +1,6 @@
 import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 import { ZodPipe } from '../common/zod.pipe';
-import { PriceHistoryDto, PriceHistoryQuery } from './insights.schemas';
+import { PriceHistoryDto, PriceHistoryQuery, SimilarProductsDto, SimilarProductsQuery } from './insights.schemas';
 import { InsightsService } from './insights.service';
 
 @Controller('products')
@@ -15,7 +15,7 @@ export class InsightsController {
 
   @Get(':id/similar')
   @Header('Cache-Control', 'private, no-cache')
-  similar(@Param('id') id: string) {
-    return this.insights.similar(id);
+  similar(@Param('id') id: string, @Query(new ZodPipe(SimilarProductsQuery)) q: SimilarProductsDto) {
+    return this.insights.similar(id, q);
   }
 }

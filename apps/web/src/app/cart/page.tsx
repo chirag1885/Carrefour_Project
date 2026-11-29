@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Price } from '@/components/Price';
 import { ProductImage } from '@/components/ProductCard';
+import { SimilarProductsSection } from '@/components/SimilarProductsSection';
 import { QuantityStepper } from '@/components/QuantityStepper';
 import { useToast } from '@/components/Toast';
 import { api } from '@/lib/api';
@@ -78,7 +79,7 @@ function CartView() {
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[1fr_340px]">
-      <section className="rounded-2xl bg-white p-5 shadow-sm">
+      <section className="min-w-0 rounded-2xl bg-white p-5 shadow-sm">
         <div className="mb-2 flex items-baseline justify-between border-b pb-3">
           <h1 className="text-xl font-bold">Shopping cart</h1>
           <span className="text-sm text-gray-500">Price</span>
@@ -90,31 +91,34 @@ function CartView() {
             const diff = p.currentPrice - i.priceAtAdd;
             const busy = busyId === p.id;
             return (
-              <li key={p.id} className={`flex gap-4 py-5 ${busy ? 'opacity-60' : ''}`}>
-                <Link href={`/products/${p.id}`} className="h-28 w-28 shrink-0 overflow-hidden rounded-lg bg-gray-50">
-                  <ProductImage src={p.imageUrl} alt={p.nameEn} className="h-full w-full object-contain" />
-                </Link>
-                <div className="min-w-0 flex-1">
-                  <Link href={`/products/${p.id}`} className="line-clamp-2 font-medium hover:text-brand">{p.nameEn}</Link>
-                  <p className={`mt-1 text-sm font-medium ${p.totalStock > 0 ? 'text-green-700' : 'text-deal'}`}>{p.totalStock > 0 ? (p.totalStock <= 5 ? `Only ${p.totalStock} left in stock` : 'In stock') : 'Currently unavailable'}</p>
-                  {Math.abs(diff) >= 0.01 && (
-                    <p className={`text-xs font-medium ${diff < 0 ? 'text-green-600' : 'text-red-600'}`}>
-                      Price {diff < 0 ? 'dropped' : 'rose'} by {aed(Math.abs(diff))} since you added it
-                    </p>
-                  )}
-                  {SOURCE[i.source] && <p className="text-xs text-gray-400">{SOURCE[i.source]}</p>}
+              <li key={p.id} className={`py-5 ${busy ? 'opacity-60' : ''}`}>
+                <div className="flex gap-4">
+                  <Link href={`/products/${p.id}`} className="h-28 w-28 shrink-0 overflow-hidden rounded-lg bg-gray-50">
+                    <ProductImage src={p.imageUrl} alt={p.nameEn} className="h-full w-full object-contain" />
+                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/products/${p.id}`} className="line-clamp-2 font-medium hover:text-brand">{p.nameEn}</Link>
+                    <p className={`mt-1 text-sm font-medium ${i.availableQty > 0 ? 'text-green-700' : 'text-deal'}`}>{i.availableQty > 0 ? (i.availableQty <= 5 ? `Only ${i.availableQty} left in stock` : 'In stock') : (i.storeId === null ? 'Out of stock' : 'Out of stock at your store')}</p>
+                    {Math.abs(diff) >= 0.01 && (
+                      <p className={`text-xs font-medium ${diff < 0 ? 'text-green-600' : 'text-red-600'}`}>
+                        Price {diff < 0 ? 'dropped' : 'rose'} by {aed(Math.abs(diff))} since you added it
+                      </p>
+                    )}
+                    {SOURCE[i.source] && <p className="text-xs text-gray-400">{SOURCE[i.source]}</p>}
 
-                  <div className="mt-3 flex flex-wrap items-center gap-4">
-                    <QuantityStepper value={i.quantity} max={Math.max(p.totalStock, i.quantity)} busy={busy} onChange={(n) => setQty(p.id, n)} />
-                    <button onClick={() => remove(p.id)} disabled={busy} className="flex items-center gap-1 text-sm text-brand hover:underline">
-                      <Trash2 size={15} /> Delete
-                    </button>
+                    <div className="mt-3 flex flex-wrap items-center gap-4">
+                      <QuantityStepper value={i.quantity} max={Math.max(i.availableQty, i.quantity)} busy={busy} onChange={(n) => setQty(p.id, n)} />
+                      <button onClick={() => remove(p.id)} disabled={busy} className="flex items-center gap-1 text-sm text-brand hover:underline">
+                        <Trash2 size={15} /> Delete
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <Price value={p.currentPrice * i.quantity} />
+                    {i.quantity > 1 && <p className="text-xs text-gray-400">{aed(p.currentPrice)} each</p>}
                   </div>
                 </div>
-                <div className="text-right">
-                  <Price value={p.currentPrice * i.quantity} />
-                  {i.quantity > 1 && <p className="text-xs text-gray-400">{aed(p.currentPrice)} each</p>}
-                </div>
+                {i.availableQty === 0 && <SimilarProductsSection context="cart" productId={p.id} storeId={i.storeId} />}
               </li>
             );
           })}

@@ -3,7 +3,7 @@ import { CurrentUser } from '../auth/decorators';
 import type { AuthUser } from '../common/auth.types';
 import { Idempotent } from '../common/idempotency';
 import { ZodPipe } from '../common/zod.pipe';
-import { AddCartItemDto, AddCartItemSchema, UpdateCartItemDto, UpdateCartItemSchema } from './cart.schemas';
+import { AddCartItemDto, AddCartItemSchema, SwapCartItemDto, SwapCartItemSchema, UpdateCartItemDto, UpdateCartItemSchema } from './cart.schemas';
 import { CartService } from './cart.service';
 
 @Controller('cart')
@@ -20,7 +20,14 @@ export class CartController {
   add(@CurrentUser() user: AuthUser, @Body(new ZodPipe(AddCartItemSchema)) dto: AddCartItemDto) {
     return this.cart.addItem(user.id, dto);
   }
-    @Idempotent()
+  @Idempotent()
+  @Post('items/:productId/swap')
+  swap(@CurrentUser() user: AuthUser, @Param('productId') original: string,
+       @Body(new ZodPipe(SwapCartItemSchema)) dto: SwapCartItemDto) {
+    return this.cart.swapItem(user.id, original, dto.productId);
+  }
+
+  @Idempotent()
   @Post('checkout')
   checkout(@CurrentUser() user: AuthUser) {
     return this.cart.checkout(user.id);

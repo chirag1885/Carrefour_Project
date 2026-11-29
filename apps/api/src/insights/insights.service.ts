@@ -1,5 +1,6 @@
+import type { SimilarProductsDto } from './insights.schemas';
 import { Injectable } from '@nestjs/common';
-import { PRODUCT_COLS, ProductRow, toProduct } from '../catalogue/product.mapper';
+import { PRODUCT_COLS, PRODUCT_COLS_JOINED, productRowFromJoin, ProductRow, toProduct } from '../catalogue/product.mapper';
 import { notFound } from '../common/errors';
 import { DbService } from '../db/db.service';
 
@@ -18,22 +19,28 @@ export class InsightsService {
     return r.rows[0];
   }
 
-  /** In-stock products in the same category and a similar price band, ranked by name similarity (pg_trgm). */
-  async similar(id: string) {
-    const p = await this.requireProduct(id);
-    const price = Number(p.current_price);
-    const r = await this.db.query<ProductRow>(
-      `SELECT ${PRODUCT_COLS}
-         FROM products
-        WHERE is_active AND id <> $1 AND total_stock > 0 AND category = $2
-          AND current_price BETWEEN $3 AND $4
-        ORDER BY (subcategory IS NOT DISTINCT FROM $5::text) DESC,
-                 similarity(name_en, $6::text) DESC,
-                 abs(current_price - $7::numeric) ASC
-        LIMIT 8`,
-      [p.id, p.category, price * 0.7, price * 1.3, p.subcategory, p.name_en, price],
+  async similar(id: string, { storeId, limit }: SimilarProductsDto) {
+    const source = await this.requireProduct(id);
+    const r = await this.db.query(
+      `SELECT ${PRODUCT_COLS_JOINED},
+              CASE WHEN $3::int IS NULL THEN p.total_stock ELSE i.qty END AS available_qty
+         FROM products p
+         LEFT JOIN inventory i ON i.product_id = p.id AND i.store_id = $3
+        WHERE p.is_active AND p.id <> $1 AND p.category = $2
+          AND CASE WHEN $3::int IS NULL THEN p.total_stock ELSE i.qty END > 0
+        ORDER BY (p.subcategory IS NOT DISTINCT FROM $4::text) DESC,
+                 (p.brand = $5::text) DESC NULLS LAST,
+                 (p.current_price BETWEEN $6::numeric * 0.70 AND $6::numeric * 1.30) DESC,
+                 similarity(p.name_en, $7) DESC, abs(p.current_price - $6::numeric), p.id
+        LIMIT $8`,
+      [id, source.category, storeId ?? null, source.subcategory, source.brand, source.current_price, source.name_en, limit],
     );
-    return r.rows.map(toProduct);
+    return r.rows.map((row) => {
+      const product = toProduct(productRowFromJoin(row));
+      // Product details use the numeric ID as their URL segment.
+      return { ...product, name: product.nameEn, slug: product.id, price: product.currentPrice,
+        availableQty: row.available_qty as number, storeId: storeId ?? null };
+    });
   }
 
   /** One price per day for the last N days (max 90 = the retention window). Days without a change carry the last price forward. */

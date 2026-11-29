@@ -36,6 +36,16 @@ export interface Product {
   totalStock: number;
 }
 
+export interface SimilarProduct {
+  id: string;
+  name: string;
+  slug: string;
+  price: number;
+  imageUrl: string | null;
+  availableQty: number;
+  storeId: number | null;
+}
+
 export interface Offer {
   id: number;
   kind: 'POINTS_MULTIPLIER' | 'BANK_DISCOUNT_PCT';
@@ -64,6 +74,7 @@ export interface WishlistItem {
   id: string;
   wishlistId: string;
   product: Product;
+  availableQty: number;
   addedPrice: number;
   addedAt: string;
   badges: string[];
@@ -84,6 +95,8 @@ export interface Trends {
 }
 
 export interface CartItem {
+  availableQty: number;
+  storeId: number | null;
   product: Product;
   quantity: number;
   priceAtAdd: number;
