@@ -170,7 +170,7 @@ export class WishlistService {
         `INSERT INTO wishlist_items
            (wishlist_id, user_id, product_id, target_price, notify_on_drop, notify_on_restock, notify_on_low_stock,
             low_stock_threshold, store_id, added_price)
-         VALUES ($1, $2, $3, $4, COALESCE($5, true), COALESCE($6, true), COALESCE($7, false), COALESCE($8, 5), $9, $10)
+         VALUES ($1, $2, $3, $4, COALESCE($5, true), COALESCE($6, true), COALESCE($7, true), COALESCE($8, 5), $9, $10)
          RETURNING id`,
         [
           wishlistId, userId, dto.productId, dto.targetPrice ?? null, dto.notifyOnDrop ?? null, dto.notifyOnRestock ?? null,
