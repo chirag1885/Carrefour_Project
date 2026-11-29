@@ -12,6 +12,7 @@ import { Price } from '@/components/Price';
 import { ProductImage, StockPill } from '@/components/ProductCard';
 import { useToast } from '@/components/Toast';
 import { ApiError, api, fetcher } from '@/lib/api';
+import { useLiveStock } from '@/lib/use-live-stock';
 import { RequireAuth } from '@/lib/auth';
 import { aed, pct } from '@/lib/format';
 import { useInvalidate, useWishlists } from '@/lib/hooks';
@@ -46,6 +47,7 @@ function Dashboard() {
     { revalidateAll: true },
   );
   const items = data?.flatMap((d) => d.items) ?? [];
+  useLiveStock(data ? items : undefined, mutateItems);
   const hasMore = !!data && !!data[data.length - 1].nextCursor;
 
   /** Re-fetch everything this page shows. Called after every change so nothing needs a manual reload. */

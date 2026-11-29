@@ -9,6 +9,7 @@ import { SimilarProductsSection } from '@/components/SimilarProductsSection';
 import { QuantityStepper } from '@/components/QuantityStepper';
 import { useToast } from '@/components/Toast';
 import { api } from '@/lib/api';
+import { useLiveStock } from '@/lib/use-live-stock';
 import { RequireAuth } from '@/lib/auth';
 import { aed } from '@/lib/format';
 import { useCart } from '@/lib/hooks';
@@ -26,6 +27,7 @@ const SOURCE: Record<string, string> = { wishlist: 'Moved from your wishlist', n
 
 function CartView() {
   const { data: cart, error, mutate } = useCart();
+  useLiveStock(cart?.items, mutate);
   const toast = useToast();
   const [busyId, setBusyId] = useState<string | null>(null);
     const [order, setOrder] = useState<Order | null>(null);
@@ -98,7 +100,7 @@ function CartView() {
                   </Link>
                   <div className="min-w-0 flex-1">
                     <Link href={`/products/${p.id}`} className="line-clamp-2 font-medium hover:text-brand">{p.nameEn}</Link>
-                    <p className={`mt-1 text-sm font-medium ${i.availableQty > 0 ? 'text-green-700' : 'text-deal'}`}>{i.availableQty > 0 ? (i.availableQty <= 5 ? `Only ${i.availableQty} left in stock` : 'In stock') : (i.storeId === null ? 'Out of stock' : 'Out of stock at your store')}</p>
+                    <p className={`mt-1 text-sm font-medium ${i.availableQty > 0 ? 'text-green-700' : 'text-deal'}`}>{i.availableQty > 0 ? (i.availableQty <= 5 ? `Only ${i.availableQty} left in stock` : 'In stock') : 'Out of stock'}</p>
                     {Math.abs(diff) >= 0.01 && (
                       <p className={`text-xs font-medium ${diff < 0 ? 'text-green-600' : 'text-red-600'}`}>
                         Price {diff < 0 ? 'dropped' : 'rose'} by {aed(Math.abs(diff))} since you added it

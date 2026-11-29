@@ -7,6 +7,9 @@ import { PRODUCT_COLS, ProductRow, toProduct } from '../catalogue/product.mapper
 import { eventProductId, newEventId, OCCURRED_AT_SQL, StockChangedPayload } from './admin-events';
 import { SetStockDto } from './admin-products.schemas';
 
+import { RedisService } from '../redis/redis.service';
+import { STOCK_UPDATES_CHANNEL } from '../redis/stock-updates';
+
 interface StockChange { storeId: number; oldQty: number; newQty: number }
 
 const WRITE_STOCK_SQL = `
@@ -57,6 +60,7 @@ export class StockWriteService {
   constructor(
     private readonly db: DbService,
     private readonly metrics: MetricsService,
+    private readonly redis: RedisService,
   ) {}
 
   async setStock(productId: string, dto: SetStockDto, adminId: string) {
@@ -88,6 +92,12 @@ export class StockWriteService {
       });
 
       writeResult = done.changes.length > 0 ? 'changed' : 'noop';
+
+      // One UI invalidation for the committed product, even for a multi-store update.
+      if (done.changes.length && this.redis.client.status === 'ready') {
+        void this.redis.client.publish(STOCK_UPDATES_CHANNEL, done.product.id)
+          .catch(() => this.log.warn('Could not publish stock update for product ' + done.product.id));
+      }
 
       for (const ch of done.changes) {
         this.log.log(`stock product=${productId} store=${ch.storeId} ${ch.oldQty}->${ch.newQty} admin=${adminId}`);

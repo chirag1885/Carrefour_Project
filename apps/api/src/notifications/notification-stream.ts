@@ -1,8 +1,11 @@
 import type { Request, Response } from 'express';
 import type Redis from 'ioredis';
+import { STOCK_UPDATES_CHANNEL } from '../redis/stock-updates';
 
 export async function streamNotifications(redis: Redis, userId: string, req: Request, res: Response) {
   const channel = 'user:' + userId;
+  const includeStock = req.query.stock === '1';
+  const channels = includeStock ? [channel, STOCK_UPDATES_CHANNEL] : [channel];
   const subscriber = redis.duplicate({ lazyConnect: true, commandTimeout: 2000, retryStrategy: () => null });
   let closed = false;
   let heartbeat: NodeJS.Timeout;
@@ -14,7 +17,7 @@ export async function streamNotifications(redis: Redis, userId: string, req: Req
     clearInterval(heartbeat);
     clearTimeout(expiry);
     if (subscriber.status === 'ready') {
-      void subscriber.unsubscribe(channel).catch(() => undefined).finally(() => subscriber.disconnect());
+      void subscriber.unsubscribe(...channels).catch(() => undefined).finally(() => subscriber.disconnect());
     } else {
       subscriber.disconnect();
     }
@@ -29,6 +32,10 @@ export async function streamNotifications(redis: Redis, userId: string, req: Req
   subscriber.once('end', close);
   subscriber.on('error', close);
   subscriber.on('message', (topic, message) => {
+    if (includeStock && topic === STOCK_UPDATES_CHANNEL && /^[1-9][0-9]{0,17}$/.test(message)) {
+      write('event: stock.changed\ndata: ' + JSON.stringify({ productId: message }) + '\n\n');
+      return;
+    }
     if (topic !== channel) return;
     try {
       const event = JSON.parse(message);
@@ -47,7 +54,7 @@ export async function streamNotifications(redis: Redis, userId: string, req: Req
   try {
     await subscriber.connect();
     if (closed) return;
-    await subscriber.subscribe(channel);
+    await subscriber.subscribe(...channels);
     if (closed) return;
     write('event: ready\ndata: {}\n\n');
     if (!closed) heartbeat = setInterval(() => write(': keepalive\n\n'), 25000);

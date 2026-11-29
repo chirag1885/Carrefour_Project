@@ -1,5 +1,6 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { EventSource } from 'eventsource';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useSWRConfig } from 'swr';
@@ -11,6 +12,8 @@ export const useNotificationStreamConnected = () => useContext(Connected);
 
 export function NotificationStreamProvider({ children }: { children: React.ReactNode }) {
   const userId = useAuth().user?.id;
+  const pathname = usePathname();
+  const watchStock = pathname === '/cart' || pathname === '/wishlist';
   const { mutate } = useSWRConfig();
   const [connectedUser, setConnectedUser] = useState<string | null>(null);
 
@@ -36,12 +39,25 @@ export function NotificationStreamProvider({ children }: { children: React.React
     }
     function connect() {
       if (disposed) return;
-      source = new EventSource(new URL('/api/notifications/stream', window.location.origin), {
+      const url = new URL('/api/notifications/stream', window.location.origin);
+      if (watchStock) url.searchParams.set('stock', '1');
+      source = new EventSource(url, {
         fetch: fetchNotificationStream,
       });
       source.addEventListener('ready', () => {
-        if (!disposed) setConnectedUser(userId ?? null);
+        if (disposed) return;
+        setConnectedUser(userId ?? null);
+        if (watchStock) window.dispatchEvent(new Event('stock:refresh'));
         refresh();
+      });
+      source.addEventListener('stock.changed', (event: MessageEvent<string>) => {
+        if (!watchStock || disposed) return;
+        try {
+          const { productId } = JSON.parse(event.data);
+          if (typeof productId === 'string') {
+            window.dispatchEvent(new CustomEvent('stock:refresh', { detail: productId }));
+          }
+        } catch { /* Ignore malformed frames. */ }
       });
       source.onmessage = event => {
         try {
@@ -68,7 +84,7 @@ export function NotificationStreamProvider({ children }: { children: React.React
       window.removeEventListener('focus', visible);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [userId, mutate]);
+  }, [userId, mutate, watchStock]);
 
   return <Connected.Provider value={!!userId && connectedUser === userId}>{children}</Connected.Provider>;
 }

@@ -4,7 +4,7 @@ const test = require('node:test');
 process.env.JWT_SECRET ??= 'local-stock-write-tests-only';
 const { StockWriteService } = require('../dist/admin/stock-write.service.js');
 
-function stockFixture(initialInventory) {
+function stockFixture(initialInventory, commit = () => {}) {
   const inventory = new Map(initialInventory);
   const product = {
     id: '42', sku: 'LAPTOP', name_en: 'Laptop', name_ar: null, category: 'Electronics',
@@ -39,8 +39,13 @@ function stockFixture(initialInventory) {
       return { rows: [{ ...product }] };
     },
   };
-  const service = new StockWriteService({ tx: fn => fn(client) }, { stockWriteTotal: { inc() {} } });
-  return { service, events };
+  const published = [];
+  const service = new StockWriteService(
+    { tx: async fn => { const result = await fn(client); commit(); return result; } },
+    { stockWriteTotal: { inc() {} } },
+    { client: { status: 'ready', async publish(channel, message) { published.push([channel, message]); } } },
+  );
+  return { service, events, published };
 }
 
 test('restocking several stores from zero marks exactly the first store event', async () => {
@@ -64,4 +69,16 @@ test('adjusting stock while the product is available leaves every event unmarked
   assert.deepEqual(events.map(event => [event.store_id, event.old_qty, event.new_qty, event.product_became_available]), [
     [7, 5, 10, false], [9, 5, 10, false], [11, 0, 3, false],
   ]);
+});
+
+
+test('a multi-store sellout publishes one stock hint; repeated and uncommitted changes publish none', async () => {
+  const { service, published } = stockFixture([[7, 2], [9, 3]]);
+  await service.setStock('42', { quantity: 0 }, 'admin');
+  await service.setStock('42', { quantity: 0 }, 'admin');
+  assert.deepEqual(published, [['catalogue:stock-changed', '42']]);
+
+  const rollback = stockFixture([[7, 1]], () => { throw new Error('commit failed'); });
+  await assert.rejects(rollback.service.setStock('42', { quantity: 0 }, 'admin'), /commit failed/);
+  assert.deepEqual(rollback.published, []);
 });
