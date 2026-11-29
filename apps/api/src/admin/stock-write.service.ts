@@ -75,7 +75,15 @@ export class StockWriteService {
             ? await this.planGlobal(c, product.id, dto.quantity)
             : await this.planStore(c, product.id, dto.storeId, dto.quantity);
 
-        for (const ch of changes) product = await this.apply(c, product, ch);
+        const totalBefore = Number(product.total_stock);
+        const totalAfter = changes.reduce((total, change) => total + change.newQty - change.oldQty, totalBefore);
+        const firstRestockedStore = totalBefore === 0 && totalAfter > 0
+          ? changes.find(change => change.oldQty === 0 && change.newQty > 0)?.storeId
+          : undefined;
+
+        for (const change of changes) {
+          product = await this.apply(c, product, change, change.storeId === firstRestockedStore);
+        }
         return { product, changes };
       });
 
@@ -116,12 +124,18 @@ export class StockWriteService {
       .map((r) => ({ storeId: r.storeId, oldQty: r.qty, newQty: target.get(r.storeId) as number }));
   }
 
-  private async apply(c: PoolClient, product: ProductRow, ch: StockChange): Promise<ProductRow> {
+  private async apply(
+    c: PoolClient,
+    product: ProductRow,
+    ch: StockChange,
+    productBecameAvailable: boolean,
+  ): Promise<ProductRow> {
     const eventId = newEventId();
     const event: StockChangedPayload = {
       event_id: eventId, event_type: 'stock.changed', schema_version: 1,
       product_id: eventProductId(product.id),
       store_id: ch.storeId, old_qty: ch.oldQty, new_qty: ch.newQty,
+      product_became_available: productBecameAvailable,
     };
     const r = await c.query<ProductRow>(WRITE_STOCK_SQL, [
       product.id, ch.storeId, ch.newQty, eventId, JSON.stringify(event), ch.newQty - ch.oldQty,

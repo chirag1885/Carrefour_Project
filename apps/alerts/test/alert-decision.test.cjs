@@ -12,6 +12,7 @@ const event = { event_id: 'c2b0439a-6257-4dbf-8a27-ea33b243fade', schema_version
   old_price: 3000, new_price: 2500, currency: 'AED', source: 'admin' };
 const stock = { event_id: event.event_id, schema_version: 1, occurred_at: event.occurred_at,
   product_id: 42, event_type: 'stock.changed', store_id: 1, old_qty: 0, new_qty: 4 };
+const productRestock = { ...stock, product_became_available: true };
 const item = { targetPrice: null, notifyOnDrop: true, notifyOnRestock: true,
   notifyOnLowStock: true, lowStockThreshold: 5, storeId: null };
 const prefs = { minDropPercent: 2, channels: ['in_app', 'email'], deliveryMode: 'instant' };
@@ -45,8 +46,11 @@ const cases = [
   ['0 minimum still requires drop', {new_price:3000}, {}, {minDropPercent:0}, {}, S('not_a_drop')],
   ['0 minimum tiny drop', {new_price:2999.99}, {}, {minDropPercent:0}, {}, Y()],
   ['target disabled', {}, {targetPrice:2500,notifyOnDrop:false}, {}, {}, S('notify_disabled')],
-  ['restock global', stock, {}, {}, {}, Y('BACK_IN_STOCK')],
-  ['restock matching store', stock, {storeId:1}, {}, {}, Y('STORE_BACK_IN_STOCK')],
+  ['restock global', productRestock, {storeId:null}, {}, {}, Y('BACK_IN_STOCK')],
+  ['store restock while product is already available', {...stock,product_became_available:false}, {storeId:null}, {}, {}, S('no_stock_transition')],
+  ['legacy event is skipped for any-store subscriptions', stock, {storeId:null}, {}, {}, S('no_stock_transition')],
+  ['restock matching store', {...stock,store_id:7,product_became_available:false}, {storeId:7}, {}, {}, Y('STORE_BACK_IN_STOCK')],
+  ['legacy event still alerts the matching store', stock, {storeId:1}, {}, {}, Y('STORE_BACK_IN_STOCK')],
   ['wrong store', stock, {storeId:2}, {}, {}, S('store_mismatch')],
   ['restock disabled', stock, {notifyOnRestock:false}, {}, {}, S('notify_disabled')],
   ['low threshold exact', {...stock,old_qty:6,new_qty:5}, {}, {}, {}, Y('LOW_STOCK')],
@@ -55,8 +59,8 @@ const cases = [
   ['low cooldown', {...stock,old_qty:6,new_qty:4}, {}, {}, {lowStockCooldown:true}, S('cooldown')],
   ['stock rises', {...stock,old_qty:4,new_qty:5}, {}, {}, {}, S('no_stock_transition')],
   ['sellout phase 5', {...stock,old_qty:6,new_qty:0}, {}, {}, {}, S('no_stock_transition')],
-  ['restock quiet', stock, {}, {}, {quietUntil:quiet}, Y('BACK_IN_STOCK',quiet,'quiet_hours')],
-  ['restock duplicate', stock, {}, {}, {dedupeHit:true}, S('dedupe')],
+  ['restock quiet', productRestock, {}, {}, {quietUntil:quiet}, Y('BACK_IN_STOCK',quiet,'quiet_hours')],
+  ['restock duplicate', productRestock, {}, {}, {dedupeHit:true}, S('dedupe')],
 ];
 for (const [name,e,i,p,s,expected] of cases) {
   test(name, () => assert.deepEqual(decide({...event,...e},{...item,...i},{...prefs,...p},{...state,...s},now),expected));
@@ -65,6 +69,8 @@ test('money rounds to 16.67%', () => assert.equal(dropPercent(3000,2500),16.67))
 test('shared event fixtures parse and unknown version fails', () => {
   assert.ok(ProductEvent.safeParse(event).success);
   assert.ok(ProductEvent.safeParse(stock).success);
+  assert.equal(ProductEvent.parse(productRestock).product_became_available, true);
+  assert.equal(ProductEvent.safeParse({...stock,product_became_available:'true'}).success,false);
   assert.equal(ProductEvent.safeParse({...event,schema_version:2}).success,false);
   assert.equal(ProductEvent.safeParse({...event,new_price:10.001}).success,false);
 });

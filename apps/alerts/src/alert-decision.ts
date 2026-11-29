@@ -46,10 +46,12 @@ export function decide(event: ProductEvent, item: WishlistItem, prefs: UserPrefe
     if (state.lastNotifiedPrice !== null && next >= fils(state.lastNotifiedPrice)) return suppress('hysteresis');
     type = hit ? 'TARGET_REACHED' : 'PRICE_DROP';
   } else {
-    // Phase 3 event has store quantities, not global stock transitions.
     if (item.storeId !== null && event.store_id !== item.storeId) return suppress('store_mismatch');
     if (event.old_qty === 0 && event.new_qty > 0) {
       if (!item.notifyOnRestock) return suppress('notify_disabled');
+      if (item.storeId === null && event.product_became_available !== true) {
+        return suppress('no_stock_transition');
+      }
       type = item.storeId === null ? 'BACK_IN_STOCK' : 'STORE_BACK_IN_STOCK';
     } else if (event.new_qty > 0 && event.old_qty > item.lowStockThreshold && event.new_qty <= item.lowStockThreshold) {
       if (!item.notifyOnLowStock) return suppress('notify_disabled');
