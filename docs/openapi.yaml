@@ -198,11 +198,12 @@ paths:
             type: string
             enum:
               - 7d
+              - 15d
               - 30d
               - 90d
               - 1y
             default: 30d
-          description: Lookback range for the chart.
+          description: UTC calendar days including today. The 1y range returns 365 days.
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -1665,7 +1666,8 @@ components:
                 type: string
                 format: date-time
               price:
-                type: number
+                description: End-of-day price, carried forward. Null before the earliest known price.
+                type: [number, 'null']
                 minimum: 0
                 maximum: 99999999.99
                 multipleOf: 0.01

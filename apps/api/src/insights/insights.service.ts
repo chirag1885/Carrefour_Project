@@ -5,7 +5,7 @@ import { notFound } from '../common/errors';
 import { DbService } from '../db/db.service';
 
 const ID_RE = /^[1-9][0-9]{0,17}$/;
-export const RANGE_DAYS = { '7d': 7, '15d': 15, '30d': 30, '90d': 90 } as const;
+export const RANGE_DAYS = { '7d': 7, '15d': 15, '30d': 30, '90d': 90, '1y': 365 } as const;
 export type PriceRange = keyof typeof RANGE_DAYS;
 
 @Injectable()
@@ -43,24 +43,42 @@ export class InsightsService {
     });
   }
 
-  /** One price per day for the last N days (max 90 = the retention window). Days without a change carry the last price forward. */
   async priceHistory(id: string, range: PriceRange) {
-    const p = await this.requireProduct(id);
-    const days = RANGE_DAYS[range];
-    const r = await this.db.query<{ day: Date; close: string | null }>(
-      `SELECT d AS day,
-              (SELECT h.price FROM price_history h
-                WHERE h.product_id = $1 AND h.recorded_at < d + interval '1 day'
-                ORDER BY h.recorded_at DESC LIMIT 1) AS close
-         FROM generate_series(date_trunc('day', now()) - make_interval(days => $2::int - 1),
-                              date_trunc('day', now()), interval '1 day') AS d
-        ORDER BY d`,
-      [p.id, days],
+    const product = await this.requireProduct(id);
+    const r = await this.db.query<{ day: Date; close: string | null; low: string | null; high: string | null; opening_price: string | null }>(
+      `WITH bounds AS (
+         SELECT date_trunc('day', now(), 'UTC') AS today, now() AS as_of
+       ), date_window AS (
+         SELECT today, today - (($2::int - 1) * interval '24 hours') AS start_at, as_of FROM bounds
+       ), opening AS (
+         SELECT h.price FROM price_history h CROSS JOIN date_window w
+          WHERE h.product_id = $1 AND h.recorded_at < w.start_at
+          ORDER BY h.recorded_at DESC, h.event_id DESC LIMIT 1
+       ), daily AS (
+         SELECT date_trunc('day', h.recorded_at, 'UTC') AS day,
+                (array_agg(h.price ORDER BY h.recorded_at DESC, h.event_id DESC))[1] AS close,
+                min(h.price) AS low, max(h.price) AS high
+           FROM price_history h CROSS JOIN date_window w
+          WHERE h.product_id = $1 AND h.recorded_at >= w.start_at AND h.recorded_at <= w.as_of
+          GROUP BY 1
+       )
+       SELECT days.day, daily.close, daily.low, daily.high,
+              (SELECT price FROM opening) AS opening_price
+         FROM date_window w
+         CROSS JOIN LATERAL generate_series(w.start_at, w.today, interval '24 hours') AS days(day)
+         LEFT JOIN daily ON daily.day = days.day
+        ORDER BY days.day`,
+      [product.id, RANGE_DAYS[range]],
     );
-    const points = r.rows.filter((x) => x.close !== null).map((x) => ({ at: x.day.toISOString(), price: Number(x.close) }));
-    // the chart must end on the price the shopper sees on the page
-    const cur = Number(p.current_price);
-    if (points.length > 0 && points[points.length - 1].price !== cur) points[points.length - 1].price = cur;
-    return { currency: 'AED', points };
+    let carried = r.rows[0]?.opening_price ?? null;
+    const points = r.rows.map(row => {
+      carried = row.close ?? carried;
+      return {
+        at: row.day.toISOString(),
+        price: carried === null ? null : Number(carried),
+        ...(row.low === null ? {} : { minPrice: Number(row.low), maxPrice: Number(row.high) }),
+      };
+    });
+    return { currency: product.currency.trim(), points };
   }
 }

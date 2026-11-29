@@ -31,7 +31,7 @@ before(async () => {
     CREATE TABLE stores (id integer PRIMARY KEY);
     CREATE TABLE users (id uuid PRIMARY KEY, home_store_id int);
     CREATE TABLE inventory (product_id bigint, store_id int, qty int, PRIMARY KEY(product_id, store_id));
-    CREATE TABLE price_daily (product_id bigint, day timestamptz, min_price numeric);
+    CREATE TABLE price_history (product_id bigint, recorded_at timestamptz, price numeric, event_id uuid DEFAULT gen_random_uuid());
     INSERT INTO stores VALUES (7), (8);
     INSERT INTO users VALUES ('${userId}', 7);
     INSERT INTO products (id, name_en, category, total_stock) VALUES

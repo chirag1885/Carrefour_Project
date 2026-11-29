@@ -13,6 +13,7 @@ import { SimilarProducts } from '@/components/SimilarProducts';
 import { fetcher } from '@/lib/api';
 import { RequireAuth } from '@/lib/auth';
 import { aed } from '@/lib/format';
+import { useNotificationStreamConnected } from '@/lib/notification-stream';
 import type { ProductDetails } from '@/lib/types';
 
 export default function ProductPage() {
@@ -25,15 +26,29 @@ export default function ProductPage() {
 
 function Details() {
   const { id } = useParams<{ id: string }>();
-  const { data: p, error } = useSWR<ProductDetails>(`/products/${id}`, fetcher);
+  const connected = useNotificationStreamConnected();
+  const { data: p, error } = useSWR<ProductDetails>(`/products/${id}`, fetcher, {
+    revalidateOnFocus: true,
+    refreshInterval: connected ? 90000 : 5000,
+  });
 
   if (error) return <p className="text-red-600">{(error as Error).message}</p>;
   if (!p) return <div className="h-96 animate-pulse rounded-2xl bg-white" />;
 
   const discount = p.listPrice && p.listPrice > p.currentPrice ? Math.round((1 - p.currentPrice / p.listPrice) * 100) : 0;
   const soldOut = p.totalStock <= 0;
+  const hiddenAttributes = new Set([
+    'amazon_url',
+    'original_currency',
+    'category_inferred',
+    'dataset_category',
+    'dataset_subcategory',
+    'inventory_simulated',
+    'inr_to_aed_rate',
+    'original_discount_price',
+  ]);
   const attrs = Object.entries(p.attributes ?? {}).filter(
-  ([key, value]) => key !== 'amazon_url' && value !== null && value !== '' && typeof value !== 'object',
+    ([key, value]) => !hiddenAttributes.has(key) && value !== null && value !== '' && typeof value !== 'object',
   );
   return (
     <div>
