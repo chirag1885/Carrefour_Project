@@ -77,17 +77,19 @@ test('store query returns only available local inventory, handles missing rows a
   assert.equal((await fetch(url + '?storeId=-1')).status, 400);
 });
 
-test('swapping uses home store stock, preserves quantity, and keeps the original on a failed replacement', async () => {
+test('swapping uses total stock, preserves quantity, and keeps the original on a failed replacement', async () => {
   const id = await cart.ensureCart(repo, userId);
-  await db.query('INSERT INTO cart_items(cart_id,product_id,qty,price_at_add) VALUES ($1,1,2,100),($1,2,1,100)', [id]);
+  await db.query('INSERT INTO cart_items(cart_id,product_id,qty,price_at_add) VALUES ($1,4,2,100),($1,2,1,100)', [id]);
   const before = await cart.getMyCart(userId);
-  assert.equal(before.items.find(i => i.product.id === '1').availableQty, 0);
-  await assert.rejects(cart.swapItem(userId, '1', '7'), { code: 'INSUFFICIENT_STOCK' });
+  assert.equal(before.items.find(i => i.product.id === '4').availableQty, 0);
+  await assert.rejects(cart.swapItem(userId, '4', '7'), { code: 'INSUFFICIENT_STOCK' });
   assert.deepEqual(await cart.getMyCart(userId), before);
-  const after = await cart.swapItem(userId, '1', '2');
-  assert.deepEqual(after.items.map(i => [i.product.id, i.quantity, i.availableQty, i.storeId]), [['2', 3, 4, 7]]);
-  await assert.rejects(cart.swapItem(userId, '1', '2'), { code: 'CART_ITEM_NOT_FOUND' });
-  await assert.rejects(cart.addItem(userId, { productId: '3', quantity: 1 }), { code: 'OUT_OF_STOCK' });
+  const after = await cart.swapItem(userId, '4', '2');
+  assert.deepEqual(after.items.map(i => [i.product.id, i.quantity, i.availableQty, i.storeId]), [['2', 3, 8, null]]);
+  await assert.rejects(cart.swapItem(userId, '4', '2'), { code: 'CART_ITEM_NOT_FOUND' });
+  const added = await cart.addItem(userId, { productId: '3', quantity: 5, storeId: 7 });
+  assert.equal(added.items.find(i => i.product.id === '3').availableQty, 5);
+  await assert.rejects(cart.setQuantity(userId, '3', { quantity: 6 }), { code: 'INSUFFICIENT_STOCK' });
 });
 
 test('wishlist visibility follows the tracked store and saving an alternative preserves the original alert', async () => {

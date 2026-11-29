@@ -7,10 +7,7 @@ import type { AddCartItemDto, UpdateCartItemDto } from './cart.schemas';
 
 const BIGID_RE = /^[1-9][0-9]{0,17}$/;
 
-// The saved home store is the cart's delivery store. A missing inventory row means zero there.
-const STORE_STOCK_JOIN = `JOIN users u ON u.id = $2
-  LEFT JOIN inventory i ON i.product_id = p.id AND i.store_id = u.home_store_id`;
-const AVAILABLE = `CASE WHEN NOT p.is_active THEN 0 WHEN u.home_store_id IS NULL THEN p.total_stock ELSE COALESCE(i.qty, 0) END`;
+const AVAILABLE = `CASE WHEN p.is_active THEN p.total_stock ELSE 0 END`;
 
 @Injectable()
 export class CartService {
@@ -28,11 +25,11 @@ export class CartService {
   async getCart(q: Queryable, userId: string) {
     const cartId = await this.ensureCart(q, userId);
     const r = await q.query(
-      `SELECT ci.qty, ci.price_at_add, ci.source, ci.source_notification_id, u.home_store_id, ${AVAILABLE} AS available_qty, ${PRODUCT_COLS_JOINED}
-         FROM cart_items ci JOIN products p ON p.id = ci.product_id ${STORE_STOCK_JOIN}
+      `SELECT ci.qty, ci.price_at_add, ci.source, ci.source_notification_id, ${AVAILABLE} AS available_qty, ${PRODUCT_COLS_JOINED}
+         FROM cart_items ci JOIN products p ON p.id = ci.product_id
         WHERE ci.cart_id = $1
         ORDER BY ci.added_at, ci.product_id`,
-      [cartId, userId],
+      [cartId],
     );
     let subtotalCents = 0;
     const items = r.rows.map((row) => {
@@ -40,7 +37,7 @@ export class CartService {
       subtotalCents += Math.round(product.currentPrice * 100) * row.qty;
       return {
         product,
-        storeId: row.home_store_id as number | null,
+        storeId: null,
         availableQty: row.available_qty as number,
         quantity: row.qty as number,
         priceAtAdd: money(row.price_at_add) as number,
@@ -59,10 +56,7 @@ export class CartService {
     return this.db.tx(async (c) => {
       const cartId = await this.ensureCart(c, userId, true);
       const p = await c.query(
-        `SELECT p.is_active, LEAST(${AVAILABLE}, CASE WHEN $3::int IS NULL THEN p.total_stock ELSE COALESCE(selected.qty, 0) END) AS available
-           FROM products p ${STORE_STOCK_JOIN}
-           LEFT JOIN inventory selected ON selected.product_id = p.id AND selected.store_id = $3
-          WHERE p.id = $1`, [dto.productId, userId, dto.storeId ?? null],
+        `SELECT p.is_active, ${AVAILABLE} AS available FROM products p WHERE p.id = $1`, [dto.productId],
       );
       const product = p.rows[0];
       if (!product || !product.is_active) throw notFound('PRODUCT_NOT_FOUND', 'Product not found');
@@ -92,9 +86,9 @@ export class CartService {
       const cartId = await this.ensureCart(c, userId, true);
       const lines = await c.query(
         `SELECT p.id, p.category, p.current_price, ${AVAILABLE} AS available, COALESCE(ci.qty, 0) AS qty
-           FROM products p ${STORE_STOCK_JOIN}
+           FROM products p
            LEFT JOIN cart_items ci ON ci.product_id = p.id AND ci.cart_id = $1
-          WHERE p.id IN ($3, $4)`, [cartId, userId, original, replacement],
+          WHERE p.id IN ($2, $3)`, [cartId, original, replacement],
       );
       const from = lines.rows.find((row) => row.id === original);
       const to = lines.rows.find((row) => row.id === replacement);
@@ -123,7 +117,7 @@ export class CartService {
       if (!line.rows[0]) throw notFound('CART_ITEM_NOT_FOUND', 'Item not in cart');
 
       if (dto.quantity > line.rows[0].qty) {
-        const p = await c.query(`SELECT p.is_active, ${AVAILABLE} AS available FROM products p ${STORE_STOCK_JOIN} WHERE p.id = $1`, [productId, userId]);
+        const p = await c.query(`SELECT p.is_active, ${AVAILABLE} AS available FROM products p WHERE p.id = $1`, [productId]);
         const product = p.rows[0];
         if (!product || !product.is_active || product.available <= 0) throw new AppError(409, 'OUT_OF_STOCK', 'This product is out of stock');
         if (dto.quantity > product.available) {
@@ -144,10 +138,10 @@ export class CartService {
 
       const lines = await c.query(
         `SELECT ci.product_id, ci.qty, ci.source_notification_id, p.current_price, ${AVAILABLE} AS available, p.name_en
-           FROM cart_items ci JOIN products p ON p.id = ci.product_id ${STORE_STOCK_JOIN}
+           FROM cart_items ci JOIN products p ON p.id = ci.product_id
           WHERE ci.cart_id = $1
           FOR UPDATE OF ci`,
-        [cartId, userId],
+        [cartId],
       );
       if (lines.rows.length === 0) throw new AppError(409, 'EMPTY_CART', 'Your cart is empty');
 

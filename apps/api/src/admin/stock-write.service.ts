@@ -85,8 +85,13 @@ export class StockWriteService {
           ? changes.find(change => change.oldQty === 0 && change.newQty > 0)?.storeId
           : undefined;
 
+        // Attach the overall transition once, even when several stores changed.
+        const totalDrop = totalAfter < totalBefore
+          ? changes.find(change => change.newQty < change.oldQty)
+          : undefined;
         for (const change of changes) {
-          product = await this.apply(c, product, change, change.storeId === firstRestockedStore);
+          const totals = change === totalDrop ? { old_total_qty: totalBefore, new_total_qty: totalAfter } : undefined;
+          product = await this.apply(c, product, change, change.storeId === firstRestockedStore, totals);
         }
         return { product, changes };
       });
@@ -139,6 +144,7 @@ export class StockWriteService {
     product: ProductRow,
     ch: StockChange,
     productBecameAvailable: boolean,
+    totals?: { old_total_qty: number; new_total_qty: number },
   ): Promise<ProductRow> {
     const eventId = newEventId();
     const event: StockChangedPayload = {
@@ -146,6 +152,7 @@ export class StockWriteService {
       product_id: eventProductId(product.id),
       store_id: ch.storeId, old_qty: ch.oldQty, new_qty: ch.newQty,
       product_became_available: productBecameAvailable,
+      ...totals,
     };
     const r = await c.query<ProductRow>(WRITE_STOCK_SQL, [
       product.id, ch.storeId, ch.newQty, eventId, JSON.stringify(event), ch.newQty - ch.oldQty,

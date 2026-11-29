@@ -47,13 +47,16 @@ export function decide(event: ProductEvent, item: WishlistItem, prefs: UserPrefe
     type = hit ? 'TARGET_REACHED' : 'PRICE_DROP';
   } else {
     if (item.storeId !== null && event.store_id !== item.storeId) return suppress('store_mismatch');
+    const oldLowStockQty = item.storeId === null ? event.old_total_qty : event.old_qty;
+    const newLowStockQty = item.storeId === null ? event.new_total_qty : event.new_qty;
     if (event.old_qty === 0 && event.new_qty > 0) {
       if (!item.notifyOnRestock) return suppress('notify_disabled');
       if (item.storeId === null && event.product_became_available !== true) {
         return suppress('no_stock_transition');
       }
       type = item.storeId === null ? 'BACK_IN_STOCK' : 'STORE_BACK_IN_STOCK';
-    } else if (event.new_qty > 0 && event.old_qty > item.lowStockThreshold && event.new_qty <= item.lowStockThreshold) {
+    } else if (oldLowStockQty !== undefined && newLowStockQty !== undefined &&
+        newLowStockQty > 0 && oldLowStockQty > item.lowStockThreshold && newLowStockQty <= item.lowStockThreshold) {
       if (!item.notifyOnLowStock) return suppress('notify_disabled');
       if (state.lowStockCooldown) return suppress('cooldown');
       type = 'LOW_STOCK';

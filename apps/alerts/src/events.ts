@@ -22,6 +22,8 @@ export const StockChanged = envelope.extend({
   event_type: z.literal('stock.changed'), store_id: z.number().int().positive(),
   old_qty: z.number().int().nonnegative(), new_qty: z.number().int().nonnegative(),
   product_became_available: z.boolean().optional(),
+  old_total_qty: z.number().int().nonnegative().optional(),
+  new_total_qty: z.number().int().nonnegative().optional(),
 });
 export const ProductEvent = z.discriminatedUnion('event_type', [PriceChanged, StockChanged]);
 export type ProductEvent = z.infer<typeof ProductEvent>;

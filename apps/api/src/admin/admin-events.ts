@@ -28,6 +28,8 @@ export interface StockChangedPayload {
   old_qty: number;
   new_qty: number;
   product_became_available?: boolean;
+  old_total_qty?: number;
+  new_total_qty?: number;
 }
 
 export const newEventId = (): string => randomUUID();

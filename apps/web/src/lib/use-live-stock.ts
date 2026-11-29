@@ -5,7 +5,11 @@ import { useNotificationStreamConnected } from './notification-stream';
 
 type Line = { product: { id: string } };
 
-export function useLiveStock(lines: Line[] | undefined, revalidate: () => Promise<unknown>) {
+export function useLiveStock(
+  lines: Line[] | undefined,
+  revalidate: () => Promise<unknown>,
+  priceChanges: 'off' | 'listed' | 'all' = 'off',
+) {
   const connected = useNotificationStreamConnected();
   const matches = useEffectEvent((id?: string) =>
     id === undefined || lines === undefined || lines.some(line => line.product.id === id));
@@ -40,7 +44,12 @@ export function useLiveStock(lines: Line[] | undefined, revalidate: () => Promis
     function changed(event: Event) {
       if (matches((event as CustomEvent<string>).detail)) schedule();
     }
+    function priceChanged(event: Event) {
+      if (priceChanges === 'all') schedule();
+      else changed(event);
+    }
     window.addEventListener('stock:refresh', changed);
+    if (priceChanges !== 'off') window.addEventListener('wishlist:price-refresh', priceChanged);
     document.addEventListener('visibilitychange', schedule);
     // Pub/Sub is best-effort. Reconcile missed messages and shorten the interval when offline.
     if (connected) schedule();
@@ -50,7 +59,8 @@ export function useLiveStock(lines: Line[] | undefined, revalidate: () => Promis
       clearTimeout(timer);
       clearInterval(fallback);
       window.removeEventListener('stock:refresh', changed);
+      window.removeEventListener('wishlist:price-refresh', priceChanged);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [connected]);
+  }, [connected, priceChanges]);
 }

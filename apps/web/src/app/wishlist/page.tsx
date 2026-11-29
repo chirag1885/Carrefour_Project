@@ -47,8 +47,13 @@ function Dashboard() {
     { revalidateAll: true },
   );
   const items = data?.flatMap((d) => d.items) ?? [];
-  useLiveStock(data ? items : undefined, mutateItems);
   const hasMore = !!data && !!data[data.length - 1].nextCursor;
+  // The totals include items beyond the pages currently loaded.
+  useLiveStock(
+    data ? items : undefined,
+    () => Promise.all([mutateItems(), mutateTrends()]),
+    hasMore ? 'all' : 'listed',
+  );
 
   /** Re-fetch everything this page shows. Called after every change so nothing needs a manual reload. */
   const refresh = async () => {

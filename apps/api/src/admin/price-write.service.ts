@@ -6,6 +6,8 @@ import { DbService } from '../db/db.service';
 import { PRODUCT_COLS, ProductRow, toProduct } from '../catalogue/product.mapper';
 import { eventProductId, newEventId, OCCURRED_AT_SQL, PriceChangedPayload } from './admin-events';
 import { SetPriceDto } from './admin-products.schemas';
+import { RedisService } from '../redis/redis.service';
+import { priceUpdatesChannel } from '../redis/price-updates';
 
 /**
  * ONE statement writes the price history row, the outbox row and the product update,
@@ -33,6 +35,12 @@ UPDATE products AS p
  WHERE p.id = $1::bigint
 RETURNING ${PRODUCT_COLS.split(', ').map((c) => `p.${c}`).join(', ')}`;
 
+// Clear the cached product and fence any in-flight cache fill before waking readers.
+const INVALIDATE_AND_PUBLISH = `
+redis.call('DEL', KEYS[1], KEYS[2])
+return redis.call('PUBLISH', ARGV[1], ARGV[2])
+`;
+
 @Injectable()
 export class PriceWriteService {
   private readonly log = new Logger('PriceWrite');
@@ -40,6 +48,7 @@ export class PriceWriteService {
   constructor(
     private readonly db: DbService,
     private readonly metrics: MetricsService,
+    private readonly redis: RedisService,
   ) {}
 
   async setPrice(productId: string, dto: SetPriceDto, adminId: string) {
@@ -87,6 +96,12 @@ export class PriceWriteService {
       writeResult = done.change ? 'changed' : 'noop';
 
       if (done.change) {
+        if (this.redis.client.status === 'ready') {
+          void this.redis.client.eval(
+            INVALIDATE_AND_PUBLISH, 2, `product:${productId}`, `lock:product:${productId}`,
+            priceUpdatesChannel(productId), productId,
+          ).catch(() => this.log.warn(`Could not publish live price update for product ${productId}`));
+        }
         this.log.log(
           `price product=${productId} ${filsToNumeric(done.change.oldFils)}->${filsToNumeric(newFils)} ` +
             `source=${dto.source} admin=${adminId} event=${done.change.eventId}`,
