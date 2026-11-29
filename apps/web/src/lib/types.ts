@@ -163,7 +163,6 @@ export interface Preferences {
   quietStart: string | null;
   quietEnd: string | null;
   minDropPercent: number;
-  maxAlertsPerDay: number;
 }
 
 export interface Order {

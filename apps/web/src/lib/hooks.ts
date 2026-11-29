@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { fetcher } from './api';
+import { useNotificationStreamConnected } from './notification-stream';
 import { useAuth } from './auth';
 import type { AppNotification, Cart, MembershipEntry, Page, Wishlist } from './types';
 
@@ -43,10 +44,17 @@ export function useInvalidate() {
 
 export function useUnreadCount() {
   const { user } = useAuth();
-  return useSWR<{ count: number }>(user ? '/notifications/unread-count' : null, fetcher, { refreshInterval: 5000 });
+  const connected = useNotificationStreamConnected();
+  return useSWR<{ count: number }>(user ? '/notifications/unread-count' : null, fetcher, {
+    refreshInterval: connected ? 90000 : 5000,
+  });
 }
 
-export function useLatestNotifications(limit = 8) {
+export function useLatestNotifications(limit = 8, pollWhenDisconnected = false) {
   const { user } = useAuth();
-  return useSWR<Page<AppNotification>>(user ? `/notifications?limit=${limit}` : null, fetcher, { refreshInterval: 5000 });
+  const connected = useNotificationStreamConnected();
+  return useSWR<Page<AppNotification>>(user ? `/notifications?limit=${limit}` : null, fetcher, {
+    refreshInterval: pollWhenDisconnected && !connected ? 5000 : 0,
+    revalidateOnMount: true,
+  });
 }

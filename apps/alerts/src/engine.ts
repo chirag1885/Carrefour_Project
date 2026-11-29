@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { pool, tx } from './db';
 import { ProductEvent } from './events';
-import { materializeEvent } from './alert-store';
+import { enqueueEvent, processFanoutPage } from './alert-store';
 
 const env = z.object({
   KAFKA_BROKERS: z.string().min(1).default('localhost:19092'),
@@ -12,7 +12,22 @@ const env = z.object({
 const kafka = new KafkaJS.Kafka({ 'bootstrap.servers': env.KAFKA_BROKERS });
 const shutdown = new AbortController();
 for (const signal of ['SIGINT','SIGTERM'] as const) process.once(signal, () => shutdown.abort());
-async function main() {
+async function fanoutLoop() {
+  while (!shutdown.signal.aborted) {
+    try {
+      const page = await tx(c => processFanoutPage(c));
+      if (page) {
+        console.log(JSON.stringify({event: 'alerts_created', event_id: page.eventId, count: page.count}));
+        continue;
+      }
+    } catch (error) {
+      console.error('fanout_page_retry', error);
+    }
+    await sleep(250, undefined, { signal: shutdown.signal }).catch(() => undefined);
+  }
+}
+
+async function consume() {
   while (!shutdown.signal.aborted) {
     const session = new AbortController();
     const stop = () => session.abort();
@@ -33,8 +48,7 @@ async function main() {
           const parsed=ProductEvent.safeParse(raw);
           if (parsed.success && parsed.data.event_type===topic &&
               String(parsed.data.product_id)===message.key?.toString()) {
-            const n=await tx(c=>materializeEvent(c,parsed.data));
-            console.log(JSON.stringify({event:'alerts_created',count:n,event_id:parsed.data.event_id}));
+            await tx(c => enqueueEvent(c, parsed.data));
           } else console.warn(JSON.stringify({event:'invalid_alert_event',topic,partition,offset:message.offset}));
           await consumer.commitOffsets([{topic,partition,offset:(BigInt(message.offset)+1n).toString()}]);
         } catch {
@@ -51,6 +65,13 @@ async function main() {
     }
     await sleep(1000,undefined,{signal:shutdown.signal}).catch(()=>undefined);
   }
-  await pool.end();
+}
+async function main() {
+  try {
+    await Promise.all([consume(), fanoutLoop()]);
+  } finally {
+    shutdown.abort();
+    await pool.end();
+  }
 }
 void main().catch(()=>{process.exitCode=1;});

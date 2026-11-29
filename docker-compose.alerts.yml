@@ -25,6 +25,8 @@ services:
         condition: service_healthy
     environment:
       <<: *database
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      EMAIL_CONCURRENCY: ${EMAIL_CONCURRENCY:-4}
       SMTP_HOST: ${SMTP_HOST:-mailhog}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_FROM: ${SMTP_FROM:-alerts@carrefour.test}

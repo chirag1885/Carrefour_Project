@@ -10,10 +10,8 @@ import { useToast } from './Toast';
 
 export function NotificationBell() {
   const { data: unread } = useUnreadCount();
-  const { data: latest } = useLatestNotifications(8);
-  const actions = useNotificationActions();
   const count = unread?.count ?? 0;
-    const toast = useToast();
+  const toast = useToast();
   const prev = useRef<number | null>(null);
   useEffect(() => {
     if (!unread) return;
@@ -40,37 +38,43 @@ export function NotificationBell() {
         </>
       )}
     >
-      {(close) => (
-        <div>
-          <div className="flex items-center justify-between border-b px-4 py-3">
-            <h3 className="font-semibold">Notifications</h3>
-            <button
-              onClick={() => void actions.markAllRead()}
-              disabled={count === 0}
-              className="text-xs font-medium text-brand hover:underline disabled:text-gray-400 disabled:no-underline"
-            >
-              Mark all as read
-            </button>
-          </div>
-
-          <div className="max-h-[420px] divide-y overflow-y-auto">
-            {!latest && <p className="p-6 text-center text-sm text-gray-400">Loading…</p>}
-            {latest && latest.items.length === 0 && (
-              <div className="p-8 text-center text-sm text-gray-500">
-                <p className="mb-1 text-2xl">🔔</p>
-                No notifications yet. We&apos;ll tell you when a price drops or an item is back in stock.
-              </div>
-            )}
-            {latest?.items.map((n) => (
-              <NotificationRow key={n.id} n={n} compact onOpen={() => void actions.open(n, close)} />
-            ))}
-          </div>
-
-          <Link href="/notifications" onClick={close} className="block border-t px-4 py-3 text-center text-sm font-medium text-brand hover:bg-gray-50">
-            See all notifications
-          </Link>
-        </div>
-      )}
+      {close => <BellMenu close={close} count={count} />}
     </Dropdown>
+  );
+}
+
+function BellMenu({ close, count }: { close: () => void; count: number }) {
+  const { data: latest } = useLatestNotifications(8, true);
+  const actions = useNotificationActions();
+  return (
+    <div>
+      <div className="flex items-center justify-between border-b px-4 py-3">
+        <h3 className="font-semibold">Notifications</h3>
+        <button
+          onClick={() => void actions.markAllRead()}
+          disabled={count === 0}
+          className="text-xs font-medium text-brand hover:underline disabled:text-gray-400 disabled:no-underline"
+        >
+          Mark all as read
+        </button>
+      </div>
+
+      <div className="max-h-[420px] divide-y overflow-y-auto">
+        {!latest && <p className="p-6 text-center text-sm text-gray-400">Loading…</p>}
+        {latest && latest.items.length === 0 && (
+          <div className="p-8 text-center text-sm text-gray-500">
+            <p className="mb-1 text-2xl">🔔</p>
+            No notifications yet. We&apos;ll tell you when a price drops or an item is back in stock.
+          </div>
+        )}
+        {latest?.items.map((n) => (
+          <NotificationRow key={n.id} n={n} compact onOpen={() => void actions.open(n, close)} />
+        ))}
+      </div>
+
+      <Link href="/notifications" onClick={close} className="block border-t px-4 py-3 text-center text-sm font-medium text-brand hover:bg-gray-50">
+        See all notifications
+      </Link>
+    </div>
   );
 }

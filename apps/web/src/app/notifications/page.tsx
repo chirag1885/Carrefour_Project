@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCheck } from 'lucide-react';
 import useSWRInfinite from 'swr/infinite';
 import { NotificationRow, useNotificationActions } from '@/components/NotificationRow';
@@ -23,7 +23,7 @@ function Feed() {
   const actions = useNotificationActions();
   const { data: unread } = useUnreadCount();
 
-  const { data, error, size, setSize, isValidating } = useSWRInfinite<Page<AppNotification>>(
+  const { data, error, size, setSize, isValidating, mutate } = useSWRInfinite<Page<AppNotification>>(
     (i, prev) => {
       if (prev && !prev.nextCursor) return null;
       const p = new URLSearchParams({ limit: '20' });
@@ -34,6 +34,12 @@ function Feed() {
     fetcher,
        { revalidateAll: true },
   );
+
+  useEffect(() => {
+    const refresh = () => { void mutate(); };
+    window.addEventListener('notifications:refresh', refresh);
+    return () => window.removeEventListener('notifications:refresh', refresh);
+  }, [mutate]);
 
   const items = data?.flatMap((d) => d.items) ?? [];
   const hasMore = !!data && !!data[data.length - 1].nextCursor;

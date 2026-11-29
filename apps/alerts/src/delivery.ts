@@ -1,7 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 import { tx,pool } from './db';
-import { dispatchOne,type Delivery } from './delivery-store';
+import { Redis } from 'ioredis';
+import { dispatchAndPublish } from './delivery-publish';
+import { dispatchEmails,type Delivery } from './delivery-store';
 
 // Runtime dependency; the small interface is deliberate to allow an injected fake in tests.
 interface Transport {
@@ -10,6 +12,7 @@ interface Transport {
 }
 const nodemailer = require('nodemailer') as {createTransport(options:Record<string,unknown>):Transport};
 const env=z.object({
+  EMAIL_CONCURRENCY:z.coerce.number().int().min(1).max(32).default(4),
   SMTP_HOST:z.string().min(1).default('localhost'),
   SMTP_PORT:z.coerce.number().int().min(1).max(65535).default(1025),
   SMTP_FROM:z.email().default('alerts@carrefour.test'),
@@ -35,16 +38,44 @@ async function sendEmail(job:Delivery) {
     messageId:'<'+job.notification_id+'@carrefour.test>',
   });
 }
+const publisher = new Redis(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379', {
+  enableOfflineQueue: false, maxRetriesPerRequest: 1, commandTimeout: 2000,
+});
+publisher.on('error', () => console.warn(JSON.stringify({ event: 'redis_publisher_error' })));
 const stop=new AbortController();
 for(const sig of ['SIGINT','SIGTERM'] as const) process.once(sig,()=>stop.abort());
-async function main() {
-  while(!stop.signal.aborted) {
-    let work=false;
-    try {work=await tx(c=>dispatchOne(c,sendEmail));}
-    catch {console.error(JSON.stringify({event:'delivery_retry'}));}
-    if(!work) await sleep(500,undefined,{signal:stop.signal}).catch(()=>undefined);
+async function publishInApp() {
+  return dispatchAndPublish(tx, async deliveries => {
+    const pipeline = publisher.pipeline();
+    for (const { userId, notificationId } of deliveries) {
+      pipeline.publish('user:' + userId, JSON.stringify({ type: 'notification.created', notificationId }));
+    }
+    const replies = await pipeline.exec();
+    if (!replies || replies.some(([error]) => error)) throw new Error('Redis publish failed');
+  });
+}
+
+async function runLoop(channel: string, dispatch: () => Promise<boolean>) {
+  while (!stop.signal.aborted) {
+    try {
+      if (await dispatch()) continue;
+    } catch (error) {
+      console.error('delivery_retry', channel, error);
+    }
+    await sleep(500, undefined, { signal: stop.signal }).catch(() => undefined);
   }
-  transport.close();
-  await pool.end();
+}
+
+async function main() {
+  try {
+    await Promise.all([
+      runLoop('in_app', publishInApp),
+      runLoop('email', () => dispatchEmails(tx, sendEmail, env.EMAIL_CONCURRENCY)),
+    ]);
+  } finally {
+    publisher.disconnect();
+    transport.close();
+    await pool.end();
+  }
 }
 void main().catch(()=>{process.exitCode=1;});
