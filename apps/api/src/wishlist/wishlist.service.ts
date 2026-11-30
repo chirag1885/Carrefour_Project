@@ -12,8 +12,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const BIGID_RE = /^[1-9][0-9]{0,17}$/;
 const MAX_WISHLISTS = 20;
 
-const INVENTORY_JOIN = 'LEFT JOIN inventory inv ON inv.product_id = p.id AND inv.store_id = wi.store_id';
-const ITEM_AVAILABLE = 'CASE WHEN NOT p.is_active THEN 0 WHEN wi.store_id IS NULL THEN p.total_stock ELSE COALESCE(inv.qty, 0) END';
+const ITEM_AVAILABLE = 'CASE WHEN p.is_active THEN p.total_stock ELSE 0 END';
 const ITEM_COLS = `wi.id, wi.wishlist_id, wi.target_price, wi.notify_on_drop, wi.notify_on_restock, wi.notify_on_low_stock,
                    wi.low_stock_threshold, wi.store_id, wi.added_price, wi.added_at,
                    ${ITEM_AVAILABLE} AS available_qty`;
@@ -131,7 +130,6 @@ export class WishlistService {
     const r = await q.query(
       `SELECT ${ITEM_COLS}, ${PRODUCT_COLS_JOINED}
          FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
-         ${INVENTORY_JOIN}
         WHERE wi.id = $1 AND wi.wishlist_id = $2 AND wi.user_id = $3`,
       [itemId, wishlistId, userId],
     );
@@ -146,7 +144,6 @@ export class WishlistService {
     const r = await this.db.query(
       `SELECT ${ITEM_COLS}, ${PRODUCT_COLS_JOINED}
          FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
-         ${INVENTORY_JOIN}
         WHERE wi.wishlist_id = $1 AND wi.user_id = $2 AND ($3::bigint IS NULL OR wi.id < $3)
         ORDER BY wi.id DESC
         LIMIT $4`,
@@ -229,7 +226,6 @@ export class WishlistService {
       const r = await c.query(
         `SELECT wi.id, wi.product_id, p.current_price, ${ITEM_AVAILABLE} AS available_qty
            FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
-           ${INVENTORY_JOIN}
           WHERE wi.id = $1 AND wi.wishlist_id = $2 AND wi.user_id = $3
           FOR UPDATE OF wi`,
         [itemId, wishlistId, userId],
@@ -266,7 +262,6 @@ export class WishlistService {
         `WITH eligible AS (
            SELECT wi.id, wi.product_id, p.current_price
              FROM wishlist_items wi JOIN products p ON p.id = wi.product_id
-             ${INVENTORY_JOIN}
             WHERE wi.wishlist_id = $1 AND wi.user_id = $2 AND ${ITEM_AVAILABLE} > 0
               FOR UPDATE OF wi
          ), added AS (
